@@ -49,6 +49,25 @@ window.T = window.T || function (k) { return k; };
     });
   };
   show();
+  // The bag in this browser can hold items that are no longer for sale (deleted, hidden, sold out, price removed).
+  // Drop them and cap quantities at stock, so the number on the bag icon always matches what the bag page shows.
+  function tidy() {
+    var c = read();
+    if (!Object.keys(c).length) return;
+    fetch('/api/products').then(function (r) { return r.json(); }).then(function (j) {
+      var byId = {}, changed = false;
+      j.products.forEach(function (p) { byId[p.id] = p; });
+      var now = read();
+      Object.keys(now).forEach(function (id) {
+        var p = byId[id], q = Math.floor(Number(now[id])) || 0;
+        if (!p || p.cents <= 0 || p.stock <= 0 || q <= 0) { delete now[id]; changed = true; }
+        else if (q > p.stock) { now[id] = p.stock; changed = true; }
+        else if (q !== now[id]) { now[id] = q; changed = true; }
+      });
+      if (changed) write(now);
+    }).catch(function () {});
+  }
+  if (!document.body.dataset.clearCart) tidy();
   window.addEventListener('pageshow', show); // fixes a stale count after the Back button
   window.addEventListener('storage', show);  // and when the bag changes in another tab
 
