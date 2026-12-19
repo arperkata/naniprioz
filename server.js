@@ -300,7 +300,7 @@ const AR = {
   'Discount code': 'رمز الخصم', 'Apply': 'تطبيق', 'Code not valid for this order.': 'الرمز غير صالح لهذا الطلب.', 'Continue shopping': 'متابعة التسوق', 'Order': 'الطلب', 'Payment received. Thank you!': 'تم استلام الدفع. شكراً لك!', 'This order was cancelled.': 'تم إلغاء هذا الطلب.', 'Your order is on its way.': 'طلبك في الطريق إليك.',
   'Order received. You will pay on delivery.': 'تم استلام الطلب. ستدفع عند الاستلام.', 'Waiting for payment confirmation. Refresh in a moment.': 'بانتظار تأكيد الدفع. حدّث الصفحة بعد قليل.', 'View invoice': 'عرض الفاتورة', 'Tracking': 'التتبع', 'Pickup': 'استلام',
   'Order number': 'رقم الطلب', 'Find my order': 'ابحث عن طلبي', 'Send message': 'إرسال الرسالة', 'Message': 'الرسالة', 'Thank you! We will reply soon.': 'شكراً لك! سنرد قريباً.', 'Saved items': 'العناصر المحفوظة', 'Nothing saved yet.': 'لا يوجد شيء محفوظ بعد.',
-  'We use cookies to understand how the site is used. Accept?': 'نستخدم ملفات تعريف الارتباط لفهم استخدام الموقع. هل توافق؟', 'Accept': 'موافق', 'Decline': 'رفض', 'Only {n} left': 'متبقي {n} فقط', 'Chat on WhatsApp': 'تحدث عبر واتساب', 'Drag to rotate': 'اسحب للتدوير', 'Previous view': 'العرض السابق', 'Next view': 'العرض التالي', 'Only': 'فقط',
+  'We use cookies to understand how the site is used. Accept?': 'نستخدم ملفات تعريف الارتباط لفهم استخدام الموقع. هل توافق؟', 'Accept': 'موافق', 'Decline': 'رفض', 'Only {n} left': 'متبقي {n} فقط', 'Chat on WhatsApp': 'تحدث عبر واتساب', 'Only {n} available': 'المتوفر {n} فقط', 'Less': 'أقل', 'More': 'أكثر', 'In your bag': 'في حقيبتك', 'Drag to rotate': 'اسحب للتدوير', 'Previous view': 'العرض السابق', 'Next view': 'العرض التالي', 'Only': 'فقط',
 };
 const t = (k) => (LANG === 'ar' && AR[k]) || k;
 const tx = (k) => (LANG === 'ar' && store.settings.ar && store.settings.ar[k]) || store.settings[k];
@@ -442,7 +442,7 @@ ${subsRows}<div class="grid" id="grid">${items
         const n = catNames(p);
         const price = cents(p.price);
         const badge = p.stock <= 0 ? `<span class="badge out">${t('Sold out')}</span>` : p.stock <= 5 ? `<span class="badge">${esc(t('Only {n} left').replace('{n}', p.stock))}</span>` : '';
-        return `<article class="prod" data-cat="${esc(p.categoryId)}" data-sub="${esc(p.subId)}" data-id="${esc(p.id)}" data-name="${esc((p.name + ' ' + (p.nameAr || '')).toLowerCase())}" data-price="${price}" data-order="${i}"><a class="tile" href="/product/${esc(p.id)}" aria-label="${esc(pn(p))}">${pic(p.image, n.sub || n.cat || 'Photo')}${badge}</a><button class="wish" type="button" data-wish="${esc(p.id)}" aria-label="${t('Save to wishlist')}" aria-pressed="false">&#9825;</button>
+        return `<article class="prod" data-stock="${p.stock}" data-cat="${esc(p.categoryId)}" data-sub="${esc(p.subId)}" data-id="${esc(p.id)}" data-name="${esc((p.name + ' ' + (p.nameAr || '')).toLowerCase())}" data-price="${price}" data-order="${i}"><a class="tile" href="/product/${esc(p.id)}" aria-label="${esc(pn(p))}">${pic(p.image, n.sub || n.cat || 'Photo')}${badge}</a><button class="wish" type="button" data-wish="${esc(p.id)}" aria-label="${t('Save to wishlist')}" aria-pressed="false">&#9825;</button>
 <div class="pmeta"><div class="pcat">${esc(n.sub || n.cat)}</div><h3><a href="/product/${esc(p.id)}">${esc(pn(p))}</a></h3><div class="price">${price ? esc(s.currency) + fmt(price) : ''}</div></div>
 ${buyButton(p)}</article>`;
       })
@@ -527,7 +527,7 @@ function renderProduct(p) {
   const ld = { '@context': 'https://schema.org', '@type': 'Product', name: p.name, description: p.description || undefined, image: imgs.map(absUrl), offers: price ? { '@type': 'Offer', priceCurrency: String(s.currencyCode).toUpperCase(), price: fmt(price), availability: p.stock > 0 ? 'https://schema.org/InStock' : 'https://schema.org/OutOfStock', url: SITE_URL + '/product/' + p.id } : undefined, aggregateRating: revs.length ? { '@type': 'AggregateRating', ratingValue: avg.toFixed(1), reviewCount: revs.length } : undefined };
   const gallery = `<div class="pdp-img">${imgs.length ? `<img id="pmain" src="${esc(imgs[0])}" alt="${esc(p.name)}">` : pic('', n.sub || n.cat || 'Photo')}${imgs.length > 1 ? `<div class="thumbs">${imgs.map((u, i) => `<button type="button" class="thumb${i ? '' : ' on'}" data-src="${esc(u)}" aria-label="Photo ${i + 1}"><img src="${esc(u)}" alt=""></button>`).join('')}</div>` : ''}</div>`;
   const body = `<section class="wrap pad pdp">${gallery}
-<div class="pinfo" data-id="${esc(p.id)}"><div class="label">${esc([n.cat, n.sub].filter(Boolean).join(' / '))}</div><h1>${esc(pn(p))}</h1>
+<div class="pinfo" data-id="${esc(p.id)}" data-stock="${p.stock}"><div class="label">${esc([n.cat, n.sub].filter(Boolean).join(' / '))}</div><h1>${esc(pn(p))}</h1>
 ${revs.length ? `<p class="rating"><span aria-hidden="true">${stars(Math.round(avg))}</span> ${avg.toFixed(1)} (${revs.length})</p>` : ''}
 <p class="price big">${price ? esc(priceStr(price)) : ''}</p>${pd(p) ? `<p class="muted">${nl2br(pd(p))}</p>` : ''}
 ${p.stock > 0 && p.stock <= 5 ? `<p class="stock">${esc(t('Only {n} left').replace('{n}', p.stock))}</p>` : ''}<div class="pbtns">${buyButton(p)}<button class="btn ghost wish-b" type="button" data-wish="${esc(p.id)}" aria-pressed="false">&#9825; ${t('Save to wishlist')}</button></div>

@@ -22,9 +22,61 @@ window.T = window.T || function (k) { return k; };
     var t = 0, c = read();
     for (var k in c) t += Number(c[k]) || 0;
     if (n) n.textContent = t;
+    if (window.SyncCards) window.SyncCards();
   }
   if (document.body.dataset.clearCart) localStorage.removeItem('cart');
+  // quantity steppers replace "Add to bag" on any card whose product is already in the bag
+  function mk(tag, cls, text) { var e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
+  window.SyncCards = function () {
+    var c = read();
+    document.querySelectorAll('.prod[data-id],.pinfo[data-id]').forEach(function (box) {
+      var add = box.querySelector('.add'), st = box.querySelector('.stepper');
+      if (!add || (add.disabled && !st)) return;
+      var q = Math.floor(Number(c[box.dataset.id])) || 0, stock = Number(box.dataset.stock);
+      if (q > 0) {
+        if (!st) {
+          st = mk('div', 'stepper'); st.setAttribute('role', 'group'); st.setAttribute('aria-label', T('In your bag'));
+          var minus = mk('button', 'sbtn', '\u2212'), plus = mk('button', 'sbtn', '+'), num = mk('span', 'snum');
+          minus.type = plus.type = 'button'; minus.dataset.step = '-1'; plus.dataset.step = '1';
+          minus.setAttribute('aria-label', T('Less')); plus.setAttribute('aria-label', T('More')); num.setAttribute('aria-live', 'polite');
+          st.appendChild(minus); st.appendChild(num); st.appendChild(plus);
+          add.parentNode.insertBefore(st, add.nextSibling);
+        }
+        st.querySelector('.snum').textContent = q + ' ' + T('In your bag').toLowerCase();
+        st.querySelector('[data-step="1"]').disabled = stock > 0 && q >= stock;
+        add.hidden = true;
+      } else { if (st) st.remove(); add.hidden = false; }
+    });
+  };
   show();
+  window.addEventListener('pageshow', show); // fixes a stale count after the Back button
+  window.addEventListener('storage', show);  // and when the bag changes in another tab
+
+  // "add to bag" animation: a copy of the product photo flies into the bag icon
+  function bump() {
+    var bag = document.querySelector('.bag');
+    if (!bag) return;
+    bag.classList.remove('bump'); void bag.offsetWidth; bag.classList.add('bump');
+    var b = document.getElementById('bagn'); if (b) { b.classList.remove('pop'); void b.offsetWidth; b.classList.add('pop'); }
+  }
+  function fly(box) {
+    var bag = document.querySelector('.bag'), media = box.querySelector('.tile,.pdp-img') || box;
+    if (!bag || !media.animate || window.matchMedia('(prefers-reduced-motion: reduce)').matches) { bump(); return; }
+    var from = media.getBoundingClientRect(), to = bag.getBoundingClientRect();
+    var size = Math.max(56, Math.min(110, from.width * 0.6));
+    var d = mk('div', 'fly'), img = media.querySelector('img');
+    d.style.cssText = 'width:' + size + 'px;height:' + size + 'px;left:' + (from.left + from.width / 2 - size / 2) + 'px;top:' + (from.top + Math.min(from.height / 2, 160) - size / 2) + 'px';
+    if (img && img.getAttribute('src')) { var im = mk('img'); im.src = img.getAttribute('src'); im.alt = ''; d.appendChild(im); } else d.classList.add('gold');
+    document.body.appendChild(d);
+    var dx = to.left + to.width / 2 - (from.left + from.width / 2), dy = to.top + to.height / 2 - (from.top + Math.min(from.height / 2, 160));
+    var a = d.animate([
+      { transform: 'translate(0,0) scale(1) rotate(0deg)', opacity: 1 },
+      { transform: 'translate(' + dx * 0.55 + 'px,' + (dy * 0.55 - 80) + 'px) scale(.7) rotate(-10deg)', opacity: 1, offset: 0.5 },
+      { transform: 'translate(' + dx + 'px,' + dy + 'px) scale(.12) rotate(16deg)', opacity: 0.5 }
+    ], { duration: 800, easing: 'cubic-bezier(.45,0,.35,1)' });
+    a.onfinish = function () { d.remove(); bump(); };
+  }
+  window.FlyToBag = fly;
 
   // brand intro: logo splash once per visit, home page only
   (function () {
@@ -109,15 +161,25 @@ window.T = window.T || function (k) { return k; };
   if (sortSel) sortSel.addEventListener('change', apply);
 
   document.addEventListener('click', function (e) {
+    var step = e.target.closest('[data-step]');
+    if (step && !step.disabled) {
+      var sb = step.closest('[data-id]');
+      if (sb) {
+        var sc = read(), cur = Math.floor(Number(sc[sb.dataset.id])) || 0, lim = Number(sb.dataset.stock) || Infinity, nx = cur + Number(step.dataset.step);
+        if (nx <= 0) delete sc[sb.dataset.id]; else sc[sb.dataset.id] = Math.min(nx, lim);
+        write(sc);
+      }
+      return;
+    }
     var add = e.target.closest('.add');
     if (add && !add.disabled) {
       var box = add.closest('[data-id]');
       if (box) {
-        var c = read();
-        c[box.dataset.id] = (Number(c[box.dataset.id]) || 0) + 1;
+        var c = read(), have = Math.floor(Number(c[box.dataset.id])) || 0, max = Number(box.dataset.stock) || Infinity;
+        if (have >= max) return;
+        c[box.dataset.id] = have + 1;
         write(c);
-        add.textContent = T('Added') + ' ✓';
-        setTimeout(function () { add.textContent = T('Add to bag'); }, 1400);
+        fly(box);
       }
       return;
     }

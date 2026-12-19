@@ -6,7 +6,7 @@
     if (!items.length) { var p = document.createElement('p'); p.className = 'muted'; p.textContent = T('Nothing saved yet.'); root.appendChild(p); return; }
     var grid = document.createElement('div'); grid.className = 'grid';
     items.forEach(function (p) {
-      var art = document.createElement('article'); art.className = 'prod'; art.dataset.id = p.id;
+      var art = document.createElement('article'); art.className = 'prod'; art.dataset.id = p.id; art.dataset.stock = p.stock;
       var a = document.createElement('a'); a.className = 'tile'; a.href = '/product/' + p.id;
       if (p.image) { var im = document.createElement('img'); im.src = p.image; im.alt = ''; a.appendChild(im); }
       var meta = document.createElement('div'); meta.className = 'pmeta';
@@ -18,6 +18,6 @@
       rm.addEventListener('click', function () { setTimeout(function () { location.reload(); }, 50); });
       art.appendChild(a); art.appendChild(meta); art.appendChild(add); art.appendChild(rm); grid.appendChild(art);
     });
-    root.appendChild(grid);
+    root.appendChild(grid); if (window.SyncCards) window.SyncCards();
   });
 })();

@@ -278,3 +278,16 @@ html,body{overflow-x:clip}
 @keyframes orbpulse{0%,100%{transform:scale(.7);opacity:.1}50%{transform:scale(1.15);opacity:.9}}
 @media print{.bg-bloom{display:none!important}}
 @media(max-width:640px){.burst{--R:clamp(48px,17vw,76px)}}
+
+/* ---- quantity stepper on cards, fly-to-bag animation ---- */
+.add[hidden],.stepper[hidden]{display:none!important}
+.stepper{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:auto;width:calc(100% - 8px);margin-inline:auto;min-height:46px;padding:4px;border:1px solid var(--ink);border-radius:999px;background:#fff}
+.pinfo .stepper{width:auto;min-width:min(100%,260px);margin:0}
+.sbtn{width:38px;height:38px;border-radius:50%;border:0;background:var(--ink);color:var(--cream);font-size:1.3rem;line-height:1;cursor:pointer;transition:background .2s,transform .15s}.sbtn:hover{background:var(--accent-d)}.sbtn:active{transform:scale(.92)}.sbtn[disabled]{opacity:.35;cursor:not-allowed}
+.snum{flex:1;text-align:center;font:500 .8rem/1.2 'Jost',sans-serif;letter-spacing:.06em;text-transform:uppercase}
+.fly{position:fixed;z-index:999;pointer-events:none;border-radius:16px;overflow:hidden;box-shadow:0 14px 34px rgba(0,0,0,.4),0 0 0 2px rgba(226,184,87,.9);background:var(--sand)}
+.fly img{width:100%;height:100%;object-fit:cover;display:block}.fly.gold{background:radial-gradient(circle at 35% 30%,#FFF6CF,#E2B857 50%,#B8892D)}
+.bag.bump{animation:bagbump .55s cubic-bezier(.3,1.6,.5,1)}
+@keyframes bagbump{0%{transform:scale(1)}30%{transform:scale(1.28) rotate(-8deg)}60%{transform:scale(.94) rotate(5deg)}100%{transform:scale(1)}}
+.bag-n.pop{animation:badgepop .5s cubic-bezier(.3,1.8,.5,1)}
+@keyframes badgepop{0%{transform:scale(.4)}60%{transform:scale(1.5)}100%{transform:scale(1)}}
