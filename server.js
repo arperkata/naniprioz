@@ -493,7 +493,7 @@ function layout(body, title, opts = {}) {
   const cats = store.categories.filter((c) => store.products.some((p) => p.visible && p.categoryId === c.id));
   const desc = opts.desc || tx('heroText');
   const img = opts.image ? absUrl(opts.image) : s.logo ? absUrl(s.logo) : '';
-  const ttl = title ? title + ' | ' + s.name : s.name;
+  const ttl = title ? title + ' | ' + s.name : ((ar && s.ar && s.ar.seoTitle) || s.seoTitle || 'Premium return gifts & home decor in the UAE') + ' | ' + s.name;
   const canon = opts.path != null ? SITE_URL + opts.path : '';
   const analytics = !!(s.ga4 || s.metaPixel);
   const fonts = 'family=Cormorant+Garamond:ital,wght@0,500;0,600;1,500&family=Jost:wght@300;400;500;600' + (ar ? '&family=Cairo:wght@400;600;700' : '');
@@ -933,7 +933,7 @@ function payStatus() {
 /* ---------- admin API ---------- */
 function applySettings(inp) {
   const s = store.settings;
-  const text = { name: 80, currency: 4, announcement: 200, heroLabel: 80, heroTitle: 160, heroText: 400, storyLabel: 80, storyTitle: 160, storyText: 2000, address: 300, hours: 400, email: 120, currencyCode: 3, instagram: 40 };
+  const text = { name: 80, currency: 4, announcement: 200, heroLabel: 80, heroTitle: 160, heroText: 400, storyLabel: 80, storyTitle: 160, storyText: 2000, address: 300, hours: 400, email: 120, currencyCode: 3, instagram: 40, seoTitle: 70 };
   for (const [k, max] of Object.entries(text)) if (k in inp) s[k] = str(inp[k], max);
   for (const k of ['shippingFlat', 'freeOver']) if (k in inp) s[k] = inp[k] === '' ? '' : fmt(cents(inp[k]));
   if ('currencyCode' in inp) s.currencyCode = str(inp.currencyCode, 3).toLowerCase().replace(/[^a-z]/g, '') || 'usd';
@@ -950,7 +950,7 @@ function applySettings(inp) {
   if ('lowStock' in inp) s.lowStock = String(Math.max(0, Math.min(1000, Math.floor(Number(inp.lowStock)) || 0)));
   if ('pickupEnabled' in inp) s.pickupEnabled = inp.pickupEnabled === true;
   if (Array.isArray(inp.shippingZones)) s.shippingZones = inp.shippingZones.slice(0, 30).map((z) => ({ name: str(z && z.name, 40).trim(), fee: z && z.fee !== '' && z.fee != null ? fmt(cents(z.fee)) : '', freeOver: z && z.freeOver !== '' && z.freeOver != null ? fmt(cents(z.freeOver)) : '' })).filter((z) => z.name);
-  if (inp.ar && typeof inp.ar === 'object') { s.ar = {}; for (const k of ['announcement', 'heroLabel', 'heroTitle', 'heroText', 'storyLabel', 'storyTitle', 'storyText', 'address', 'hours']) if (typeof inp.ar[k] === 'string' && inp.ar[k].trim()) s.ar[k] = str(inp.ar[k], k === 'storyText' ? 2000 : 400); }
+  if (inp.ar && typeof inp.ar === 'object') { s.ar = {}; for (const k of ['announcement', 'heroLabel', 'heroTitle', 'heroText', 'storyLabel', 'storyTitle', 'storyText', 'address', 'hours', 'seoTitle']) if (typeof inp.ar[k] === 'string' && inp.ar[k].trim()) s.ar[k] = str(inp.ar[k], k === 'storyText' ? 2000 : 400); }
   if ('logo' in inp) s.logo = cleanImg(inp.logo);
   if ('heroImage' in inp) s.heroImage = cleanImg(inp.heroImage);
   if ('storyImage' in inp) s.storyImage = cleanImg(inp.storyImage);
@@ -1283,6 +1283,7 @@ async function api(req, res, url) {
   }
   if (p === '/api/admin/products' && m === 'POST') {
     const prod = cleanProduct(await readJson(req), { id: crypto.randomBytes(6).toString('hex') });
+    prod.visible = false; // new products stay hidden until you set a price and tick "Show on site"
     store.products.push(prod);
     saveStore();
     return json(res, 200, prod);

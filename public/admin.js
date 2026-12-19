@@ -279,7 +279,7 @@
       h('div', { class: 'row', style: 'justify-content:space-between;margin-bottom:12px' }, h('h2', { style: 'margin:0' }, 'Products'),
         h('button', { class: 'btn pri', type: 'button', onclick: function () {
           call('POST', '/api/admin/products', { name: 'New product' }).then(function () { ui.pq = ''; ui.pcat = ''; ui.pf = 'all'; return load(); }).then(function () {
-            flash('Product added. Fill in the details and save.');
+            flash('Product added but hidden. Fill in the details, tick "Show on site" and save.');
             var all = document.querySelectorAll('.pcard'); var last = all[all.length - 1]; if (last) last.scrollIntoView({ block: 'start' });
           }, fail);
         } }, 'Add product')),
@@ -305,7 +305,7 @@
     ['name', 'Shop name'], ['currency', 'Currency symbol (shown to customers)'], ['currencyCode', 'Currency code for card payments, e.g. usd, eur, inr'], ['shippingFlat', 'Shipping fee'], ['freeOver', 'Free shipping over (blank = never)'], ['announcement', 'Announcement bar (blank to hide)'],
     ['heroLabel', 'Hero small label'], ['heroTitle', 'Hero headline'], ['heroText', 'Hero text', 'textarea'],
     ['storyLabel', 'Story small label'], ['storyTitle', 'Story headline'], ['storyText', 'Story text', 'textarea'],
-    ['instagram', 'Instagram username (no @)'], ['address', 'Address', 'textarea'], ['hours', 'Opening hours', 'textarea'], ['email', 'Contact email']
+    ['seoTitle', 'Home page title in Google (e.g. Premium return gifts & home decor in the UAE)'], ['instagram', 'Instagram username (no @)'], ['address', 'Address', 'textarea'], ['hours', 'Opening hours', 'textarea'], ['email', 'Contact email']
   ];
   function layoutView() {
     var s = JSON.parse(JSON.stringify(data.settings));
@@ -758,7 +758,7 @@
           h('p', { class: 'muted' }, 'Analytics only load after a visitor accepts a cookie notice.')),
         h('div', { class: 'card' }, h('h3', { style: 'margin:0' }, 'Arabic text (optional)'),
           h('p', { class: 'muted' }, 'Shown when a visitor switches to Arabic. Empty fields fall back to the English text. Fixed words like "Add to bag" are translated automatically; please have a native speaker check them.'),
-          tf(s.ar, 'announcement', 'Announcement bar'), tf(s.ar, 'heroLabel', 'Hero small label'), tf(s.ar, 'heroTitle', 'Hero headline'), tf(s.ar, 'heroText', 'Hero text', 'textarea'),
+          tf(s.ar, 'seoTitle', 'Home page title in Google'), tf(s.ar, 'announcement', 'Announcement bar'), tf(s.ar, 'heroLabel', 'Hero small label'), tf(s.ar, 'heroTitle', 'Hero headline'), tf(s.ar, 'heroText', 'Hero text', 'textarea'),
           tf(s.ar, 'storyLabel', 'Story small label'), tf(s.ar, 'storyTitle', 'Story headline'), tf(s.ar, 'storyText', 'Story text', 'textarea'), tf(s.ar, 'address', 'Address', 'textarea'), tf(s.ar, 'hours', 'Opening hours', 'textarea')),
         h('div', { class: 'savebar' }, h('button', { class: 'btn pri', type: 'button', onclick: function () { call('PUT', '/api/admin/settings', s).then(load).then(function () { flash('Settings saved.'); }, fail); } }, 'Save settings')));
     }
