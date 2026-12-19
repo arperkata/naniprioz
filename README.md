@@ -1,4 +1,4 @@
-# naniprioz online store
+﻿# naniprioz online store
 
 No dependencies. Needs Node 18+.
 
@@ -72,4 +72,5 @@ Not included yet: customer accounts, tax calculation, discount codes, a database
 
 Env vars: `PORT`, `ADMIN_PASSWORD`, `COOKIE_SECURE`, `DATA_DIR`, `UPLOADS_DIR`, `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE`, `SMTP_USER`, `SMTP_PASS`, `SMTP_FROM`, `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`, `SITE_URL`.
 
-- **3D depth effects** (public/fx3d.js and the last section of public/site.css): product and category cards tilt toward the mouse, the hero floats in layers, the logo spins on hover and on the intro. They switch off automatically for visitors who prefer reduced motion, and tilt only runs for a mouse, not touch.
+- **3D showroom** (`public/fx3d.js` and the last section of `public/site.css`): blocks curve like a gallery wall and sink back as you scroll, cards tilt toward the mouse or finger, gold sparkles float at different depths, and an orbiting ring circles the logo. All of it switches off for visitors who prefer reduced motion.
+
