@@ -251,22 +251,30 @@ h2{font-size:clamp(1.9rem,1.1rem + 2.6vw,3.1rem)}
 html,body{overflow-x:clip}
 .btn.wish-b{border-color:var(--ink);color:var(--ink)}.btn.wish-b:hover{background:var(--ink);color:var(--cream)}.btn.wish-b.on{background:#8A2B2B;border-color:#8A2B2B;color:#fff}
 
-/* ---- product turntable (public/turntable.js) ---- */
-.pdp-img.turntable{overflow:visible;background:none;border:0;box-shadow:none;aspect-ratio:auto;display:block;position:relative}
-.turn{position:relative;width:min(100%,460px);aspect-ratio:4/5;margin-inline:auto;perspective:1500px;cursor:grab;user-select:none;-webkit-user-select:none;touch-action:pan-y;outline-offset:6px}
-.turn.drag{cursor:grabbing}
-.turn-ring{position:absolute;inset:0;transform-style:preserve-3d;will-change:transform}
-.face{position:absolute;inset:0;border-radius:18px;overflow:hidden;background:var(--sand);backface-visibility:hidden;-webkit-backface-visibility:hidden;transform:rotateY(calc(var(--i)*var(--step,180deg))) translateZ(var(--r,3px));box-shadow:0 0 0 1px rgba(184,137,45,.55),0 18px 40px rgba(15,27,51,.22)}
-.face img:not(.back-logo){position:absolute;inset:0;width:100%;height:100%;object-fit:cover;pointer-events:none}
-.face .ph{position:absolute;inset:0;display:flex;align-items:center;justify-content:center}
-.face.back{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;text-align:center;padding:24px;color:#F1CD7A;background:radial-gradient(520px 420px at 50% 40%,#1B2F57,#0B1530);box-shadow:inset 0 0 0 10px #0B1530,inset 0 0 0 11px rgba(226,184,87,.7),0 18px 40px rgba(15,27,51,.3)}
-.face.back .back-logo{width:42%;height:auto;border-radius:50%;box-shadow:0 0 0 5px rgba(226,184,87,.2),0 0 40px rgba(226,184,87,.35);position:static}
-.face.back b{font:600 clamp(1.1rem,1rem + 1.4vw,1.7rem)/1.1 'Cormorant Garamond',serif;letter-spacing:.3em;text-transform:uppercase}
-.face.back span{font-size:.9rem;color:#C9D2E6;letter-spacing:.04em}
-.turn-floor{position:absolute;left:12%;right:12%;bottom:-26px;height:26px;background:radial-gradient(closest-side,rgba(15,27,51,.35),rgba(15,27,51,0));filter:blur(4px);pointer-events:none}
-.turn-hint{position:absolute;left:50%;bottom:14px;transform:translateX(-50%);padding:6px 14px;border-radius:999px;background:rgba(15,27,51,.78);color:#fff;font-size:.78rem;letter-spacing:.06em;pointer-events:none;transition:opacity .4s;z-index:5;white-space:nowrap}
-.turn.used .turn-hint{opacity:0}
-.turn-ctl{display:flex;align-items:center;justify-content:center;gap:14px;margin-top:44px}
-.tbtn{width:40px;height:40px;border-radius:50%;border:1px solid var(--ink);background:transparent;color:var(--ink);font-size:1.4rem;line-height:1;cursor:pointer;transition:background .2s,color .2s}.tbtn:hover{background:var(--ink);color:var(--cream)}
-.tdots{display:flex;gap:8px}.tdot{width:10px;height:10px;border-radius:50%;border:1px solid var(--ink);background:transparent;padding:0;cursor:pointer}.tdot.on{background:var(--accent);border-color:var(--accent)}
-@media(prefers-reduced-motion:reduce){.turn-ring{transition:none}}
+
+/* ---- gold bloom: 3D coin logo + stars and coins (public/bloom.js) ---- */
+.logo-stage{position:relative;display:inline-block;margin-bottom:22px;perspective:900px}
+.hero.centered .logo-stage{display:block;width:max-content;margin-inline:auto}
+.logo-stage .hero-logo{margin-bottom:0;display:block;box-shadow:none;animation:none;border-radius:50%}
+.coin-tilt{position:relative;transform-style:preserve-3d;transform:rotateX(var(--tx,0deg)) rotateY(var(--ty,0deg));transition:transform .25s ease-out}
+.coin-spin{position:relative;transform-style:preserve-3d;animation:cointurn 9s linear infinite}
+@keyframes cointurn{0%{transform:rotateX(6deg) rotateY(0)}50%{transform:rotateX(-6deg) rotateY(180deg)}100%{transform:rotateX(6deg) rotateY(360deg)}}
+.cface{backface-visibility:hidden;-webkit-backface-visibility:hidden}
+.cface.back{position:absolute;inset:0;transform:rotateY(180deg) translateZ(8px)}
+.rim{position:absolute;inset:0;border-radius:50%;background:linear-gradient(135deg,#FFE9A8,#C99A3A 55%,#8B6420)}
+.halo{position:absolute;left:50%;top:50%;width:260%;aspect-ratio:1;translate:-50% -50%;border-radius:50%;background:radial-gradient(circle,rgba(255,226,140,.5),rgba(226,184,87,.18) 38%,rgba(226,184,87,0) 68%);animation:halo 4.5s ease-in-out infinite;pointer-events:none}
+@keyframes halo{0%,100%{opacity:.55;scale:.9}50%{opacity:1;scale:1.08}}
+.burst{position:absolute;left:50%;top:50%;width:0;height:0;pointer-events:none;--R:clamp(60px,8vw,100px)}
+.pt{position:absolute;display:block;width:var(--s,12px);height:var(--s,12px);margin:calc(var(--s,12px)/-2) 0 0 calc(var(--s,12px)/-2);will-change:transform,opacity}
+.pt svg{width:100%;height:100%;display:block;filter:drop-shadow(0 0 5px rgba(255,214,110,.95))}
+.coin{display:block;width:100%;height:100%;border-radius:50%;background:radial-gradient(circle at 35% 30%,#FFF6CF,#E2B857 48%,#B8892D 85%);box-shadow:inset 0 0 0 1.5px rgba(255,238,175,.9),inset 0 0 0 3px rgba(139,100,32,.45),0 0 9px rgba(226,184,87,.8);animation:coinflip 1.8s linear infinite}
+@keyframes coinflip{to{transform:rotateY(360deg)}}
+.burst .pt{animation:bloom var(--d,4s) ease-out infinite}
+@keyframes bloom{0%{transform:translate(0,0) scale(.1) rotate(0);opacity:0}15%{opacity:1}100%{transform:translate(calc(var(--dx)*var(--R)),calc(var(--dy)*var(--R))) scale(1) rotate(140deg);opacity:0}}
+.bg-bloom{position:fixed;inset:0;z-index:4;pointer-events:none;overflow:hidden;background:radial-gradient(520px 380px at 88% 8%,rgba(226,184,87,.09),transparent 70%),radial-gradient(520px 420px at 6% 92%,rgba(226,184,87,.08),transparent 70%)}
+.bg-bloom .pt{animation:float var(--d,8s) ease-in-out infinite;opacity:0}
+.bg-bloom .k-orb{background:radial-gradient(circle,rgba(255,226,140,.38),rgba(226,184,87,.1) 45%,rgba(226,184,87,0) 70%);border-radius:50%;animation-name:orbpulse}
+@keyframes float{0%{transform:translateY(0) scale(.3);opacity:0}25%{opacity:.8}60%{transform:translateY(calc(var(--dr) * -1)) scale(1);opacity:.55}100%{transform:translateY(calc(var(--dr) * -2)) scale(.4) rotate(40deg);opacity:0}}
+@keyframes orbpulse{0%,100%{transform:scale(.7);opacity:.1}50%{transform:scale(1.15);opacity:.9}}
+@media print{.bg-bloom{display:none!important}}
+@media(max-width:640px){.burst{--R:clamp(48px,17vw,76px)}}

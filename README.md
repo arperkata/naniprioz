@@ -72,6 +72,7 @@ Not included yet: customer accounts, tax calculation, discount codes, a database
 
 Env vars: `PORT`, `ADMIN_PASSWORD`, `COOKIE_SECURE`, `DATA_DIR`, `UPLOADS_DIR`, `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE`, `SMTP_USER`, `SMTP_PASS`, `SMTP_FROM`, `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`, `SITE_URL`.
 
-- **Product 3D turntable** (`public/turntable.js`, last section of `public/site.css`): on each product page the photos sit on a ring you can drag to rotate (mouse, finger, arrow keys or the buttons). A product with one photo gets a branded back with your logo. It turns slowly by itself until touched, and does not auto-turn for visitors who prefer reduced motion. Add up to 5 extra photos per product in Admin > Products to get more views.
+- **Gold bloom** (`public/bloom.js`, last section of `public/site.css`): the logo beside the hero picture turns like a 3D gold coin and leans toward the mouse, with a glow and stars and coins blooming around it. A softer version of the same stars, coins and glows floats over every page. Both switch off for visitors who prefer reduced motion. This is the only 3D effect on the site.
+
 
 
