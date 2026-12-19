@@ -106,12 +106,15 @@
         f.images.length < 5 ? imageField('Add another photo', '', function (nu) { if (nu) { f.images.push(nu); paintExtra(); } }) : null);
     }
     paintExtra();
-    return h('div', { class: 'card' },
+    var sum = h('summary', {}, f.image ? h('img', { src: f.image, alt: '' }) : h('span', { class: 'noimg' }),
+      h('span', { class: 'ptxt' }, h('b', {}, p.name || 'Untitled'), h('span', { class: 'muted' }, (data.settings.currency || '') + (p.price || 0) + ' \u00b7 ' + p.stock + ' in stock' + (p.visible === false ? ' \u00b7 hidden' : ''))),
+      h('span', { class: 'chev', 'aria-hidden': 'true' }, '\u25be'));
+    return h('details', { class: 'card pcard', open: p.name === 'New product' ? 'open' : null }, sum, h('div', { class: 'pbody' },
       h('div', { class: 'grid2' }, field('name', 'Name'), field('price', 'Price (numbers only)'), field('stock', 'Stock (units)'), catPicker(f, id)),
       field('description', 'Description', 'textarea'),
       h('div', { class: 'grid2' }, field('nameAr', 'Name in Arabic (optional)'), field('descAr', 'Description in Arabic (optional)', 'textarea')),
       imgBox, extra,
-      h('div', { class: 'row' },
+      h('div', { class: 'row actions' },
         h('label', { for: id + 'v', style: 'flex-direction:row;align-items:center;gap:8px' }, vis, 'Show on site'),
         h('span', { style: 'flex:1' }),
         h('button', { class: 'btn sm', type: 'button', onclick: function () { move(p.id, -1); }, 'aria-label': 'Move up' }, 'Up'),
@@ -121,7 +124,7 @@
         } }, 'Save'),
         h('button', { class: 'btn del sm', type: 'button', onclick: function () {
           if (confirm('Delete "' + p.name + '"?')) call('DELETE', '/api/admin/products/' + p.id).then(load).then(function () { flash('Deleted.'); }, fail);
-        } }, 'Delete')));
+        } }, 'Delete'))));
   }
   function move(id, dir) { call('POST', '/api/admin/move', { id: id, dir: dir }).then(load, fail); }
   function productsView() {
@@ -179,9 +182,9 @@
           var el = h(t[2] || 'input', { id: 't_' + t[0], value: s[t[0]], oninput: function () { s[t[0]] = el.value; } });
           return h('label', { for: 't_' + t[0] }, t[1], el);
         })),
-        h('button', { class: 'btn pri', type: 'button', onclick: function () {
+        h('div', { class: 'savebar' }, h('button', { class: 'btn pri', type: 'button', onclick: function () {
           call('PUT', '/api/admin/settings', s).then(load).then(function () { flash('Site updated. View it at /'); }, fail);
-        } }, 'Save changes'));
+        } }, 'Save changes')));
     }
     function swap(i, j) { if (j < 0 || j >= s.sections.length) return; var t = s.sections[i]; s.sections[i] = s.sections[j]; s.sections[j] = t; paint(); }
     paint();
@@ -211,7 +214,7 @@
             }),
             h('div', {}, h('button', { class: 'btn sm', type: 'button', onclick: function () { c.subs.push({ name: '' }); paint(); } }, 'Add subcategory')));
         })),
-        h('div', { class: 'row' },
+        h('div', { class: 'row savebar' },
           h('button', { class: 'btn', type: 'button', onclick: function () { cats.push({ name: '', subs: [] }); paint(); } }, 'Add category'),
           h('button', { class: 'btn pri', type: 'button', onclick: function () {
             call('PUT', '/api/admin/categories', { categories: cats }).then(load).then(function () { flash('Categories saved. They are live on the shop.'); }, fail);
@@ -250,7 +253,7 @@
         var tno = h('input', { value: tr.number || '', placeholder: 'Tracking number', 'aria-label': 'Tracking number', style: 'max-width:190px' });
         var turl = h('input', { value: tr.url || '', placeholder: 'Tracking link (optional)', 'aria-label': 'Tracking link', style: 'flex:1;min-width:150px' });
         return h('div', { class: 'card' },
-          h('div', { class: 'row' }, h('b', {}, o.number), h('span', { class: 'muted' }, new Date(o.created).toLocaleString()),
+          h('div', { class: 'row ohead' }, h('b', {}, o.number), h('span', { class: 'muted' }, new Date(o.created).toLocaleString()),
             h('span', { class: 'muted' }, (o.payment === 'card' ? 'Card' : 'Pay on delivery') + (o.method === 'pickup' ? ' \u00b7 Pickup' : '')), h('span', { style: 'flex:1' }),
             h('b', {}, cur + (o.totalCents / 100).toFixed(2)), sel,
             h('button', { class: 'btn pri sm', type: 'button', onclick: function () {
@@ -428,7 +431,7 @@
             h('span', { class: 'muted' }, 'Used ' + (c.uses || 0) + '\u00d7'),
             h('button', { class: 'btn del sm', type: 'button', onclick: function () { list.splice(i, 1); paint(); } }, 'Remove')));
         }),
-        h('div', { class: 'row' }, h('button', { class: 'btn', type: 'button', onclick: function () { list.push({ code: '', type: 'percent', value: 10, active: true, uses: 0 }); paint(); } }, 'Add code'),
+        h('div', { class: 'row savebar' }, h('button', { class: 'btn', type: 'button', onclick: function () { list.push({ code: '', type: 'percent', value: 10, active: true, uses: 0 }); paint(); } }, 'Add code'),
           h('button', { class: 'btn pri', type: 'button', onclick: function () {
             list.forEach(function (c) { if (c.min === undefined) c.min = c.minCents ? (c.minCents / 100) : ''; });
             call('PUT', '/api/admin/coupons', { coupons: list }).then(load).then(function () { flash('Discount codes saved.'); }, fail);
@@ -496,7 +499,7 @@
           h('p', { class: 'muted' }, 'Shown when a visitor switches to Arabic. Empty fields fall back to the English text. Fixed words like "Add to bag" are translated automatically; please have a native speaker check them.'),
           tf(s.ar, 'announcement', 'Announcement bar'), tf(s.ar, 'heroLabel', 'Hero small label'), tf(s.ar, 'heroTitle', 'Hero headline'), tf(s.ar, 'heroText', 'Hero text', 'textarea'),
           tf(s.ar, 'storyLabel', 'Story small label'), tf(s.ar, 'storyTitle', 'Story headline'), tf(s.ar, 'storyText', 'Story text', 'textarea'), tf(s.ar, 'address', 'Address', 'textarea'), tf(s.ar, 'hours', 'Opening hours', 'textarea')),
-        h('button', { class: 'btn pri', type: 'button', onclick: function () { call('PUT', '/api/admin/settings', s).then(load).then(function () { flash('Settings saved.'); }, fail); } }, 'Save settings'));
+        h('div', { class: 'savebar' }, h('button', { class: 'btn pri', type: 'button', onclick: function () { call('PUT', '/api/admin/settings', s).then(load).then(function () { flash('Settings saved.'); }, fail); } }, 'Save settings')));
     }
     paint();
     return root;
@@ -515,7 +518,7 @@
         var body = h('textarea', { id: 'pb_' + k[0], rows: '12', value: p.body, oninput: function () { p.body = body.value; } });
         return h('div', { class: 'card' }, h('label', { for: 'pt_' + k[0] }, 'Page title', title), h('label', { for: 'pb_' + k[0] }, 'Text', body), h('a', { class: 'muted', href: '/page/' + k[0], target: '_blank', rel: 'noopener' }, 'View page'));
       }),
-      h('button', { class: 'btn pri', type: 'button', onclick: function () { call('PUT', '/api/admin/pages', pg).then(load).then(function () { flash('Pages saved.'); }, fail); } }, 'Save pages'));
+      h('div', { class: 'savebar' }, h('button', { class: 'btn pri', type: 'button', onclick: function () { call('PUT', '/api/admin/pages', pg).then(load).then(function () { flash('Pages saved.'); }, fail); } }, 'Save pages')));
   }
 
   /* ---- account ---- */
@@ -559,10 +562,11 @@
     if (!names[tab]) tab = 'overview';
     app.appendChild(h('div', { class: 'bar' }, h('h1', {}, 'Shop admin'), h('a', { href: '/', target: '_blank', rel: 'noopener' }, 'View site'),
       h('button', { class: 'btn sm', type: 'button', onclick: function () { call('POST', '/api/logout').then(function () { data = null; render(); }); } }, 'Sign out')));
-    app.appendChild(h('div', { class: 'tabs' }, Object.keys(names).map(function (k) {
-      return h('button', { type: 'button', class: k === tab ? 'on' : '', onclick: function () { tab = k; msg = null; render(); } }, names[k]);
+    app.appendChild(h('nav', { class: 'tabs', 'aria-label': 'Admin sections' }, Object.keys(names).map(function (k) {
+      return h('button', { type: 'button', class: k === tab ? 'on' : '', onclick: function () { tab = k; msg = null; render(); window.scrollTo(0, 0); } }, names[k]);
     })));
     var m = msg; msg = null;
+    var on = app.querySelector('.tabs .on'); if (on && on.scrollIntoView) { var tb = app.querySelector('.tabs'); tb.scrollLeft = Math.max(0, on.offsetLeft - 16); }
     app.appendChild(h('main', {}, m ? h('div', { class: 'msg ' + (m.bad ? 'err' : 'ok'), role: 'status' }, m.text) : null, views[tab]()));
   }
 
