@@ -20,7 +20,8 @@ fs.mkdirSync(DATA, { recursive: true });
 fs.mkdirSync(UPLOADS, { recursive: true });
 
 /* ---------- storage ---------- */
-const SECTION_IDS = ['hero', 'collections', 'shop', 'story', 'visit'];
+const SECTION_IDS = ['hero', 'collections', 'shop', 'story', 'instagram', 'visit'];
+const EMIRATES = ['Abu Dhabi', 'Dubai', 'Sharjah', 'Ajman', 'Umm Al Quwain', 'Ras Al Khaimah', 'Fujairah'];
 const DEFAULT_STORE = {
   settings: {
     name: 'naniprioz',
@@ -47,7 +48,14 @@ const DEFAULT_STORE = {
     notifyEmail: '', // where new-order alerts go
     emailCustomer: true, // also send the customer a confirmation
     sections: SECTION_IDS.map((id) => ({ id, visible: true })),
+    vatRate: '0', vatIncluded: true, vatNumber: '', tradeLicense: '', // set vatRate to 5 if you are VAT registered
+    whatsapp: '', ga4: '', metaPixel: '', lowStock: '3',
+    pickupEnabled: false, pickupNote: 'Collect from our store. We will message you when your order is ready.',
+    shippingZones: EMIRATES.map((name) => ({ name, fee: '', freeOver: '' })), // blank fee = use the flat shipping fee
+    ar: {}, // optional Arabic versions of the main texts
   },
+  pages: {},
+  coupons: [], enquiries: [], reviews: [],
   products: [
     { id: 'p1', name: 'Wool wrap coat', price: '180.00', categoryId: 'c1', subId: 's1', description: '', image: '', stock: 10, visible: true },
     { id: 'p2', name: 'Silk slip dress', price: '140.00', categoryId: 'c1', subId: 's2', description: '', image: '', stock: 10, visible: true },
@@ -86,8 +94,12 @@ if (!store.categories) { // older store: build the tree from the free-text categ
   }
 }
 for (const p of store.products) { p.categoryId = p.categoryId || ''; p.subId = p.subId || ''; }
-store.settings = { ...DEFAULT_STORE.settings, ...store.settings };
-for (const p of store.products) if (typeof p.stock !== 'number') p.stock = 10;
+store.settings = { ...structuredClone(DEFAULT_STORE.settings), ...store.settings };
+for (const k of ['pages']) store[k] = store[k] || {};
+for (const k of ['coupons', 'enquiries', 'reviews']) store[k] = Array.isArray(store[k]) ? store[k] : [];
+{ const have = new Set(store.settings.sections.map((x) => x.id)); // new home sections appear for existing shops too
+  for (const id of SECTION_IDS) if (!have.has(id)) { const at = id === 'instagram' ? store.settings.sections.findIndex((x) => x.id === 'visit') : -1; store.settings.sections.splice(at < 0 ? store.settings.sections.length : at, 0, { id, visible: true }); } }
+for (const p of store.products) { if (typeof p.stock !== 'number') p.stock = 10; p.images = Array.isArray(p.images) ? p.images : []; }
 const saveStore = () => writeJson(STORE_FILE, store);
 
 /* ---------- auth ---------- */
@@ -106,18 +118,22 @@ function checkPassword(pw) {
   return crypto.timingSafeEqual(a, Buffer.from(auth.hash, 'hex'));
 }
 const sign = (s) => crypto.createHmac('sha256', auth.secret).update(s).digest('base64url');
-function makeToken() {
-  const p = Buffer.from(JSON.stringify({ exp: Date.now() + SESSION_MS })).toString('base64url');
+auth.users = Array.isArray(auth.users) ? auth.users : []; // staff accounts: [{name, salt, hash}]
+function makeToken(user, role) {
+  const p = Buffer.from(JSON.stringify({ exp: Date.now() + SESSION_MS, u: user || 'owner', r: role || 'owner' })).toString('base64url');
   return p + '.' + sign(p);
 }
-function validToken(t) {
-  if (!t || typeof t !== 'string') return false;
+function tokenData(t) {
+  if (!t || typeof t !== 'string') return null;
   const [p, sig] = t.split('.');
-  if (!p || !sig) return false;
+  if (!p || !sig) return null;
   const good = sign(p);
-  if (sig.length !== good.length || !crypto.timingSafeEqual(Buffer.from(sig), Buffer.from(good))) return false;
-  try { return JSON.parse(Buffer.from(p, 'base64url').toString()).exp > Date.now(); } catch { return false; }
+  if (sig.length !== good.length || !crypto.timingSafeEqual(Buffer.from(sig), Buffer.from(good))) return null;
+  try { const d = JSON.parse(Buffer.from(p, 'base64url').toString()); return d.exp > Date.now() ? d : null; } catch { return null; }
 }
+const validToken = (t) => !!tokenData(t);
+const staffByName = (n) => auth.users.find((u) => u.name === String(n || '').trim().toLowerCase());
+const checkStaffPw = (u, pw) => { const a = Buffer.from(hashPw(String(pw), u.salt), 'hex'); return crypto.timingSafeEqual(a, Buffer.from(u.hash, 'hex')); };
 function cookies(req) {
   const out = {};
   for (const part of (req.headers.cookie || '').split(';')) {
@@ -126,7 +142,10 @@ function cookies(req) {
   }
   return out;
 }
-const isAdmin = (req) => validToken(cookies(req).sid);
+const sessionOf = (req) => tokenData(cookies(req).sid);
+const isAdmin = (req) => !!sessionOf(req);
+const isOwner = (req) => { const d = sessionOf(req); return !!d && (d.r || 'owner') === 'owner'; };
+const staffStillExists = (d) => d.r !== 'staff' || !!staffByName(d.u);
 
 const fails = new Map(); // ip -> {n, until}
 function tooManyFails(ip) {
@@ -145,13 +164,19 @@ const IMG_RE = /^\/uploads\/[a-f0-9]{24}\.(png|jpg|webp|gif)$/;
 const cleanImg = (v) => (typeof v === 'string' && IMG_RE.test(v) ? v : '');
 const str = (v, max) => String(v ?? '').slice(0, max);
 
+function csp() {
+  const s = store.settings;
+  let img = "'self' data:", script = "'self'", conn = "'self'";
+  if (s.ga4) { script += ' https://www.googletagmanager.com'; img += ' https://*.google-analytics.com https://*.googletagmanager.com'; conn += ' https://*.google-analytics.com https://*.analytics.google.com https://*.googletagmanager.com'; }
+  if (s.metaPixel) { script += ' https://connect.facebook.net'; img += ' https://www.facebook.com'; conn += ' https://www.facebook.com https://connect.facebook.net'; }
+  return `default-src 'self'; img-src ${img}; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; script-src ${script}; connect-src ${conn}; frame-ancestors 'none'; form-action 'self'`;
+}
 function send(res, code, body, headers = {}) {
   res.writeHead(code, {
     'X-Content-Type-Options': 'nosniff',
     'Referrer-Policy': 'same-origin',
     'X-Frame-Options': 'DENY',
-    'Content-Security-Policy':
-      "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; script-src 'self'; frame-ancestors 'none'; form-action 'self'",
+    'Content-Security-Policy': csp(),
     ...headers,
   });
   res.end(body);
@@ -187,6 +212,33 @@ function sniffImage(buf) {
 /* ---------- money ---------- */
 const cents = (v) => { const n = Number(String(v ?? '').replace(',', '.')); return Number.isFinite(n) && n > 0 ? Math.round(n * 100) : 0; };
 const fmt = (c) => (c / 100).toFixed(2);
+function findCoupon(code, subtotal) {
+  const c = store.coupons.find((x) => x.active && x.code === String(code || '').trim().toUpperCase());
+  if (!c) return null;
+  if (c.maxUses && c.uses >= c.maxUses) return null;
+  if (c.minCents && subtotal < c.minCents) return null;
+  return c;
+}
+// One place that works out every money figure, used by the bag page preview and by real orders.
+function quote(subtotal, opt = {}) {
+  const s = store.settings;
+  const c = opt.code ? findCoupon(opt.code, subtotal) : null;
+  const discount = c ? Math.min(subtotal, c.type === 'percent' ? Math.round(subtotal * c.value / 100) : Math.round(c.value * 100)) : 0;
+  const after = subtotal - discount;
+  const pickup = opt.method === 'pickup' && s.pickupEnabled;
+  let ship = 0;
+  if (!pickup) {
+    const z = s.shippingZones.find((x) => x.name === opt.region);
+    const fee = z && z.fee !== '' ? cents(z.fee) : cents(s.shippingFlat);
+    const free = z && z.freeOver !== '' ? cents(z.freeOver) : cents(s.freeOver);
+    ship = free && after >= free ? 0 : fee;
+  }
+  const rate = Number(s.vatRate) || 0;
+  const incl = s.vatIncluded !== false;
+  let vat = 0, total = after + ship;
+  if (rate > 0) { if (incl) vat = Math.round(total * rate / (100 + rate)); else { vat = Math.round(total * rate / 100); total += vat; } }
+  return { subtotal, discount, shipping: ship, vat, total, code: c ? c.code : '', couponBad: !!opt.code && !c, vatRate: rate, vatIncluded: incl, pickup };
+}
 function shippingFor(subtotal) {
   const s = store.settings;
   const free = cents(s.freeOver);
@@ -229,6 +281,97 @@ function applyCategories(list) {
 }
 
 /* ---------- public page ---------- */
+/* ---------- language (English / Arabic) ---------- */
+let LANG = 'en';
+const AR = {
+  'Shop': 'تسوق', 'Categories': 'الفئات', 'Our story': 'قصتنا', 'Contact': 'اتصل بنا', 'Shop now': 'تسوق الآن', 'Order on Instagram': 'اطلب عبر انستغرام', 'Skip to content': 'انتقل إلى المحتوى',
+  'UAE licensed store': 'متجر مرخّص في الإمارات', 'Trusted, registered business': 'نشاط تجاري مسجّل وموثوق', 'Delivery across the UAE': 'توصيل داخل الإمارات', 'Message us to arrange it': 'راسلنا لترتيب التوصيل',
+  'Made for celebrations': 'مصمم للاحتفالات', 'Weddings, baby showers, pooja': 'الأعراس والمواليد والبوجا', 'Custom orders': 'طلبات خاصة', 'Ask us about bulk gifting': 'اسألنا عن الهدايا بالجملة',
+  'Browse': 'تصفح', 'Shop by category': 'تسوق حسب الفئة', 'The collection': 'المجموعة', 'New arrivals': 'وصل حديثاً', 'All': 'الكل', 'Search products': 'ابحث عن المنتجات', 'Sort by': 'ترتيب حسب', 'Featured': 'مميزة',
+  'Price: low to high': 'السعر: من الأقل إلى الأعلى', 'Price: high to low': 'السعر: من الأعلى إلى الأقل', 'Name A to Z': 'الاسم أ-ي', 'No products match. Try a different search or category.': 'لا توجد منتجات مطابقة. جرّب بحثاً أو فئة أخرى.',
+  'New pieces arriving soon.': 'منتجات جديدة قريباً.', 'Sold out': 'نفدت الكمية', 'Add to bag': 'أضف إلى الحقيبة', 'Added': 'تمت الإضافة', 'Get in touch': 'تواصل معنا', 'Visit us': 'زورونا', 'Ready to order?': 'جاهز للطلب؟',
+  'Tell us about your event and we will help you choose the perfect gifts and decor.': 'أخبرنا عن مناسبتك وسنساعدك في اختيار الهدايا والديكور المثالية.', 'Browse the shop': 'تصفح المتجر', 'Follow us': 'تابعنا',
+  'Help': 'المساعدة', 'Privacy policy': 'سياسة الخصوصية', 'Terms & conditions': 'الشروط والأحكام', 'Returns & refunds': 'الإرجاع والاسترداد', 'Delivery information': 'معلومات التوصيل', 'Track your order': 'تتبع طلبك', 'Wishlist': 'المفضلة', 'Contact us': 'اتصل بنا',
+  'Back to shop': 'العودة إلى المتجر', 'Reviews': 'التقييمات', 'No reviews yet. Be the first to share one.': 'لا توجد تقييمات بعد. كن أول من يكتب تقييماً.', 'Write a review': 'اكتب تقييماً', 'Your name': 'اسمك', 'Rating': 'التقييم', 'Your review': 'تقييمك', 'Send review': 'إرسال التقييم',
+  'Thank you! Your review will appear once we have checked it.': 'شكراً لك! سيظهر تقييمك بعد مراجعته.', 'Order on WhatsApp': 'اطلب عبر واتساب', 'Need a bulk order? Ask us': 'تحتاج طلباً بالجملة؟ اسألنا', 'You may also like': 'قد يعجبك أيضاً', 'Save to wishlist': 'أضف إلى المفضلة',
+  'Your bag': 'حقيبة التسوق', 'Loading…': 'جارٍ التحميل…', 'Your bag is empty.': 'حقيبتك فارغة.', 'Remove': 'إزالة', 'Subtotal': 'المجموع الفرعي', 'Shipping': 'الشحن', 'Free': 'مجاناً', 'Total': 'الإجمالي', 'Discount': 'الخصم', 'VAT': 'ضريبة القيمة المضافة', 'included': 'مشمولة',
+  'Delivery details': 'تفاصيل التوصيل', 'Full name': 'الاسم الكامل', 'Email': 'البريد الإلكتروني', 'Phone': 'الهاتف', 'Address': 'العنوان', 'Apartment, suite (optional)': 'الشقة أو الجناح (اختياري)', 'City': 'المدينة', 'Emirate': 'الإمارة', 'Choose your emirate': 'اختر الإمارة', 'Country': 'الدولة',
+  'Postcode (optional)': 'الرمز البريدي (اختياري)', 'Delivery': 'توصيل', 'Pick up from store': 'استلام من المتجر', 'Payment': 'الدفع', 'Pay on delivery': 'الدفع عند الاستلام', 'Credit or debit card': 'بطاقة ائتمان أو خصم', 'Place order': 'إتمام الطلب', 'Placing order…': 'جارٍ إتمام الطلب…',
+  'Discount code': 'رمز الخصم', 'Apply': 'تطبيق', 'Code not valid for this order.': 'الرمز غير صالح لهذا الطلب.', 'Continue shopping': 'متابعة التسوق', 'Order': 'الطلب', 'Payment received. Thank you!': 'تم استلام الدفع. شكراً لك!', 'This order was cancelled.': 'تم إلغاء هذا الطلب.', 'Your order is on its way.': 'طلبك في الطريق إليك.',
+  'Order received. You will pay on delivery.': 'تم استلام الطلب. ستدفع عند الاستلام.', 'Waiting for payment confirmation. Refresh in a moment.': 'بانتظار تأكيد الدفع. حدّث الصفحة بعد قليل.', 'View invoice': 'عرض الفاتورة', 'Tracking': 'التتبع', 'Pickup': 'استلام',
+  'Order number': 'رقم الطلب', 'Find my order': 'ابحث عن طلبي', 'Send message': 'إرسال الرسالة', 'Message': 'الرسالة', 'Thank you! We will reply soon.': 'شكراً لك! سنرد قريباً.', 'Saved items': 'العناصر المحفوظة', 'Nothing saved yet.': 'لا يوجد شيء محفوظ بعد.',
+  'We use cookies to understand how the site is used. Accept?': 'نستخدم ملفات تعريف الارتباط لفهم استخدام الموقع. هل توافق؟', 'Accept': 'موافق', 'Decline': 'رفض', 'Only {n} left': 'متبقي {n} فقط', 'Chat on WhatsApp': 'تحدث عبر واتساب', 'Only': 'فقط',
+};
+const t = (k) => (LANG === 'ar' && AR[k]) || k;
+const tx = (k) => (LANG === 'ar' && store.settings.ar && store.settings.ar[k]) || store.settings[k];
+const pn = (p) => (LANG === 'ar' && p.nameAr) || p.name;
+const pd = (p) => (LANG === 'ar' && p.descAr) || p.description;
+const absUrl = (u) => (/^https?:/.test(u) ? u : SITE_URL + u);
+const stars = (n) => '\u2605'.repeat(n) + '\u2606'.repeat(5 - n);
+
+/* ---------- policy pages (editable in Admin > Pages) ---------- */
+const PAGE_DEFAULTS = {
+  privacy: { title: 'Privacy policy', body: `# What we collect
+When you order or contact us we collect your name, email, phone number and delivery address. We use them only to process and deliver your order, answer your questions and send order updates.
+
+# Payments
+Card payments are handled by our payment provider on their secure page. We never see or store your card number.
+
+# Sharing
+We share your details only with the courier who delivers your order and the payment provider. We do not sell your information.
+
+# Cookies
+This site stores your shopping bag in your browser. If analytics are switched on, we ask before using analytics cookies.
+
+# Your choices
+Write to us to see, correct or delete the details we hold about you.` },
+  terms: { title: 'Terms & conditions', body: `# Orders
+By placing an order you confirm that the details you give are correct. We may cancel an order if an item is unavailable or a price was shown wrongly, and we will refund any payment made.
+
+# Prices
+Prices are shown in the store currency. If we are VAT registered, VAT is shown on your order and invoice.
+
+# Payment
+You can pay by card online or pay on delivery where this is offered.
+
+# Custom and bulk orders
+Custom or bulk orders are confirmed in writing and may need advance payment.
+
+# Contact
+Questions about these terms: use the Contact page.` },
+  returns: { title: 'Returns & refunds', body: `# Returns
+If something arrives damaged or is not what you ordered, contact us within 48 hours of delivery with your order number and a photo. We will replace it or refund you.
+
+# Not returnable
+Personalised and custom-made items, perishable items and items used after delivery cannot be returned unless faulty.
+
+# Refunds
+Approved refunds go back to the original payment method. Card refunds can take several working days to appear.
+
+# How to return
+Contact us first so we can arrange collection or tell you where to send the item.` },
+  delivery: { title: 'Delivery information', body: `# Where we deliver
+We deliver across the UAE. The delivery fee depends on your emirate and is shown at checkout before you pay.
+
+# How long it takes
+Most orders are delivered within 2 to 5 working days. Custom and bulk orders take longer and we will confirm the date with you.
+
+# Pickup
+If pickup is offered at checkout you can collect from our store. We message you when your order is ready.
+
+# Tracking
+When your order is shipped we email you the courier and tracking number if there is one.` },
+};
+function md(src) { // tiny formatter: "# heading", "- list", blank line = new paragraph
+  return String(src).split(/\n{2,}/).map((blk) => {
+    const lines = blk.split('\n');
+    if (lines.every((l) => /^- /.test(l))) return '<ul>' + lines.map((l) => `<li>${esc(l.slice(2))}</li>`).join('') + '</ul>';
+    return lines.map((l) => (/^# /.test(l) ? `<h2>${esc(l.slice(2))}</h2>` : `<p>${esc(l)}</p>`)).join('');
+  }).join('\n');
+}
+const pageOf = (k) => ({ ...PAGE_DEFAULTS[k], ...(store.pages[k] || {}) });
+const reviewsFor = (id) => store.reviews.filter((r) => r.productId === id && r.approved);
+
 const nl2br = (s) => esc(s).replace(/\n/g, '<br>');
 function pic(src, label) {
   return src ? `<img src="${esc(src)}" alt="${esc(label)}">` : `<span class="ph">${esc(label)}</span>`;
@@ -253,19 +396,19 @@ function renderSection(id, s) {
     return `<section id="top" class="hero ${esc(s.heroLayout)}"><div class="wrap hero-in">
   <div class="hero-copy">
     ${s.logo ? `<img class="hero-logo" src="${esc(s.logo)}" alt="${esc(s.name)} logo">` : ''}
-    <div class="label">${esc(s.heroLabel)}</div>
-    <h1>${goldLast(s.heroTitle)}</h1>
-    <p class="hero-text">${esc(s.heroText)}</p>
-    <div class="btns"><a class="btn gold" href="#shop">Shop now</a>${ig ? `<a class="btn ghost" href="https://instagram.com/${esc(ig)}" target="_blank" rel="noopener">Order on Instagram</a>` : '<a class="btn ghost" href="#story">Our story</a>'}</div>
+    <div class="label">${esc(tx('heroLabel'))}</div>
+    <h1>${goldLast(tx('heroTitle'))}</h1>
+    <p class="hero-text">${esc(tx('heroText'))}</p>
+    <div class="btns"><a class="btn gold" href="#shop">${t('Shop now')}</a>${ig ? `<a class="btn ghost" href="https://instagram.com/${esc(ig)}" target="_blank" rel="noopener">${t('Order on Instagram')}</a>` : '<a class="btn ghost" href="#story">Our story</a>'}</div>
   </div>
   <div class="hero-img">${pic(s.heroImage, 'Hero photo')}</div>
 </div></section>
 ${marquee(items)}
 <section class="trust" aria-label="Why shop with us"><div class="wrap trust-in">
-  <div><b>UAE licensed store</b><span>Trusted, registered business</span></div>
-  <div><b>Delivery across the UAE</b><span>Message us to arrange it</span></div>
-  <div><b>Made for celebrations</b><span>Weddings, baby showers, pooja</span></div>
-  <div><b>Custom orders</b><span>Ask us about bulk gifting</span></div>
+  <div><b>${t('UAE licensed store')}</b><span>${t('Trusted, registered business')}</span></div>
+  <div><b>${t('Delivery across the UAE')}</b><span>${t('Message us to arrange it')}</span></div>
+  <div><b>${t('Made for celebrations')}</b><span>${t('Weddings, baby showers, pooja')}</span></div>
+  <div><b>${t('Custom orders')}</b><span>${t('Ask us about bulk gifting')}</span></div>
 </div></section>`;
   }
   if (id === 'collections') {
@@ -273,11 +416,11 @@ ${marquee(items)}
     for (const p of items) counts[p.categoryId] = (counts[p.categoryId] || 0) + 1;
     const cats = store.categories.filter((c) => counts[c.id]);
     if (!cats.length) return '';
-    return `<section id="collections" class="band"><div class="wrap"><div class="sec-head"><div class="label">Browse</div><h2>Shop by category</h2></div><div class="cards">${cats
+    return `<section id="collections" class="band"><div class="wrap"><div class="sec-head"><div class="label">${t('Browse')}</div><h2>${t('Shop by category')}</h2></div><div class="cards">${cats
       .map((c, i) => {
         const withImg = items.find((p) => p.categoryId === c.id && p.image);
         const bg = withImg ? ` has-img" style="background-image:linear-gradient(180deg,rgba(15,27,51,.08) 25%,rgba(15,27,51,.82)),url(${esc(withImg.image)})` : '';
-        return `<a class="card t${i % 5}${bg}" href="#shop" data-filter="${esc(c.id)}"><span class="card-n">0${i + 1}</span><span class="serif">${esc(c.name)}</span><span class="small">${counts[c.id]} item${counts[c.id] === 1 ? '' : 's'} &rarr;</span></a>`;
+        return `<a class="card t${i % 5}${bg}" href="#shop" data-filter="${esc(c.id)}"><span class="card-n">0${i + 1}</span><span class="serif">${esc(c.name)}</span><span class="small">${counts[c.id]} ${counts[c.id] === 1 ? 'item' : 'items'} &rarr;</span></a>`;
       })
       .join('')}</div></div></section>`;
   }
@@ -289,84 +432,163 @@ ${marquee(items)}
       .map((c) => `<div class="subs" data-for="${esc(c.id)}" hidden><button class="chip on" data-sub="" aria-pressed="true">All ${esc(c.name)}</button>${c.subs
         .filter((x) => items.some((p) => p.subId === x.id))
         .map((x) => `<button class="chip" data-sub="${esc(x.id)}" aria-pressed="false">${esc(x.name)}</button>`).join('')}</div>`).join('');
-    return `<section id="shop" class="wrap pad"><div class="sec-head"><div class="label">The collection</div><h2>New arrivals</h2></div>
+    return `<section id="shop" class="wrap pad"><div class="sec-head"><div class="label">${t('The collection')}</div><h2>${t('New arrivals')}</h2></div>
 <div class="toolbar"><div class="tabs" role="group" aria-label="Categories">
-<button class="tab on" data-filter="All" aria-pressed="true">All</button>${cats.map((c) => `<button class="tab" data-filter="${esc(c.id)}" aria-pressed="false">${esc(c.name)}</button>`).join('')}</div>
-<div class="tools"><label class="srch"><span class="sr">Search products</span><input id="q" type="search" placeholder="Search products" autocomplete="off"></label>
-<label class="sort"><span class="sr">Sort by</span><select id="sort"><option value="">Featured</option><option value="low">Price: low to high</option><option value="high">Price: high to low</option><option value="name">Name A to Z</option></select></label></div></div>
+<button class="tab on" data-filter="All" aria-pressed="true">${t('All')}</button>${cats.map((c) => `<button class="tab" data-filter="${esc(c.id)}" aria-pressed="false">${esc(c.name)}</button>`).join('')}</div>
+<div class="tools"><label class="srch"><span class="sr">${t('Search products')}</span><input id="q" type="search" placeholder="${t('Search products')}" autocomplete="off"></label>
+<label class="sort"><span class="sr">Sort by</span><select id="sort"><option value="">${t('Featured')}</option><option value="low">${t('Price: low to high')}</option><option value="high">${t('Price: high to low')}</option><option value="name">${t('Name A to Z')}</option></select></label></div></div>
 ${subsRows}<div class="grid" id="grid">${items
       .map((p, i) => {
         const n = catNames(p);
         const price = cents(p.price);
-        const badge = p.stock <= 0 ? '<span class="badge out">Sold out</span>' : p.stock <= 5 ? `<span class="badge">Only ${p.stock} left</span>` : '';
-        return `<article class="prod" data-cat="${esc(p.categoryId)}" data-sub="${esc(p.subId)}" data-id="${esc(p.id)}" data-name="${esc(p.name.toLowerCase())}" data-price="${price}" data-order="${i}"><a class="tile" href="/product/${esc(p.id)}" aria-label="${esc(p.name)}">${pic(p.image, n.sub || n.cat || 'Photo')}${badge}</a>
-<div class="pmeta"><div class="pcat">${esc(n.sub || n.cat)}</div><h3><a href="/product/${esc(p.id)}">${esc(p.name)}</a></h3><div class="price">${price ? esc(s.currency) + fmt(price) : ''}</div></div>
+        const badge = p.stock <= 0 ? `<span class="badge out">${t('Sold out')}</span>` : p.stock <= 5 ? `<span class="badge">${esc(t('Only {n} left').replace('{n}', p.stock))}</span>` : '';
+        return `<article class="prod" data-cat="${esc(p.categoryId)}" data-sub="${esc(p.subId)}" data-id="${esc(p.id)}" data-name="${esc((p.name + ' ' + (p.nameAr || '')).toLowerCase())}" data-price="${price}" data-order="${i}"><a class="tile" href="/product/${esc(p.id)}" aria-label="${esc(pn(p))}">${pic(p.image, n.sub || n.cat || 'Photo')}${badge}</a><button class="wish" type="button" data-wish="${esc(p.id)}" aria-label="${t('Save to wishlist')}" aria-pressed="false">&#9825;</button>
+<div class="pmeta"><div class="pcat">${esc(n.sub || n.cat)}</div><h3><a href="/product/${esc(p.id)}">${esc(pn(p))}</a></h3><div class="price">${price ? esc(s.currency) + fmt(price) : ''}</div></div>
 ${buyButton(p)}</article>`;
       })
-      .join('') || '<p>New pieces arriving soon.</p>'}</div><p id="none" class="muted" hidden>No products match. Try a different search or category.</p></section>`;
+      .join('') || `<p>${t('New pieces arriving soon.')}</p>`}</div><p id="none" class="muted" hidden>No products match. Try a different search or category.</p></section>`;
   }
   if (id === 'story') {
     return `<section id="story" class="story"><div class="wrap split"><div class="story-img">${pic(s.storyImage, 'Shop photo')}</div>
-<div class="story-copy"><div class="label">${esc(s.storyLabel)}</div><h2>${esc(s.storyTitle)}</h2><p>${nl2br(s.storyText)}</p></div></div></section>`;
+<div class="story-copy"><div class="label">${esc(tx('storyLabel'))}</div><h2>${esc(tx('storyTitle'))}</h2><p>${nl2br(tx('storyText'))}</p></div></div></section>`;
+  }
+  if (id === 'instagram') {
+    const ig = igHandle(s);
+    const pics = items.filter((p) => p.image).slice(0, 6);
+    if (!ig || pics.length < 3) return '';
+    return `<section id="instagram" class="band igband"><div class="wrap"><div class="sec-head"><div class="label">${t('Follow us')}</div><h2>@${esc(ig)}</h2></div><div class="igrid">${pics.map((p) => `<a href="https://instagram.com/${esc(ig)}" target="_blank" rel="noopener" aria-label="${esc(pn(p))} on Instagram"><img src="${esc(p.image)}" alt="${esc(pn(p))}" loading="lazy"></a>`).join('')}</div></div></section>`;
   }
   if (id === 'visit') {
     const ig = igHandle(s);
-    return `<section id="visit" class="wrap pad split"><div class="visit-info"><div class="label">Get in touch</div><h2>Visit us</h2><p class="muted">${nl2br(s.address)}</p><p class="muted">${nl2br(s.hours)}</p>${
+    return `<section id="visit" class="wrap pad split"><div class="visit-info"><div class="label">${t('Get in touch')}</div><h2>${t('Visit us')}</h2><p class="muted">${nl2br(tx('address'))}</p><p class="muted">${nl2br(tx('hours'))}</p>${
       s.email ? `<p><a class="ul" href="mailto:${esc(s.email)}">${esc(s.email)}</a></p>` : ''}</div>
-<div class="cta"><h3>Ready to order?</h3><p>Tell us about your event and we will help you choose the perfect gifts and decor.</p>${
-      ig ? `<a class="btn dark" href="https://instagram.com/${esc(ig)}" target="_blank" rel="noopener">Message @${esc(ig)} on Instagram</a>` : '<a class="btn dark" href="#shop">Browse the shop</a>'}</div></section>`;
+<div class="cta"><h3>${t('Ready to order?')}</h3><p>${t('Tell us about your event and we will help you choose the perfect gifts and decor.')}</p>${
+      ig ? `<a class="btn dark" href="https://instagram.com/${esc(ig)}" target="_blank" rel="noopener">Message @${esc(ig)} on Instagram</a>` : `<a class="btn dark" href="#shop">${t('Browse the shop')}</a>`}</div></section>`;
   }
   return '';
 }
+const waLink = (text) => `https://wa.me/${store.settings.whatsapp}${text ? '?text=' + encodeURIComponent(text) : ''}`;
+const ICON_WA = '<svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M20 11.5a8 8 0 0 1-11.9 7L4 20l1.5-4A8 8 0 1 1 20 11.5z"/><path d="M9 8.5c0 3 2.5 5.5 5.5 5.5l1-1.5-2-1-1 .8a4 4 0 0 1-1.8-1.8l.8-1-1-2z"/></svg>';
 function layout(body, title, opts = {}) {
   const s = store.settings;
   const ig = igHandle(s);
+  const ar = LANG === 'ar';
   const cats = store.categories.filter((c) => store.products.some((p) => p.visible && p.categoryId === c.id));
-  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>${esc(title ? title + ' | ' + s.name : s.name)}</title>
-<meta name="description" content="${esc(s.heroText)}"><meta name="theme-color" content="#0F1B33"><link rel="icon" type="image/png" href="/favicon.png"><link rel="apple-touch-icon" href="/apple-touch-icon.png">
-<link rel="preconnect" href="https://fonts.googleapis.com"><link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,500;0,600;1,500&family=Jost:wght@300;400;500;600&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="/site.css"></head><body style="--accent:${esc(s.accent)}"${opts.clearCart ? ' data-clear-cart="1"' : ''}>
-<a class="skip" href="#main">Skip to content</a>
-${s.announcement ? `<div class="announce">${esc(s.announcement)}</div>` : ''}
+  const desc = opts.desc || tx('heroText');
+  const img = opts.image ? absUrl(opts.image) : s.logo ? absUrl(s.logo) : '';
+  const ttl = title ? title + ' | ' + s.name : s.name;
+  const canon = opts.path != null ? SITE_URL + opts.path : '';
+  const analytics = !!(s.ga4 || s.metaPixel);
+  const fonts = 'family=Cormorant+Garamond:ital,wght@0,500;0,600;1,500&family=Jost:wght@300;400;500;600' + (ar ? '&family=Cairo:wght@400;600;700' : '');
+  const pages = ['privacy', 'terms', 'returns', 'delivery'];
+  return `<!doctype html><html lang="${ar ? 'ar' : 'en'}" dir="${ar ? 'rtl' : 'ltr'}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>${esc(ttl)}</title>
+<meta name="description" content="${esc(String(desc).slice(0, 300))}"><meta name="theme-color" content="#0F1B33"><link rel="icon" type="image/png" href="/favicon.png"><link rel="apple-touch-icon" href="/apple-touch-icon.png">
+${canon ? `<link rel="canonical" href="${esc(canon)}">` : ''}${opts.noindex ? '<meta name="robots" content="noindex,nofollow">' : ''}
+<meta property="og:site_name" content="${esc(s.name)}"><meta property="og:title" content="${esc(ttl)}"><meta property="og:description" content="${esc(String(desc).slice(0, 300))}"><meta property="og:type" content="${opts.ogType || 'website'}">${canon ? `<meta property="og:url" content="${esc(canon)}">` : ''}${img ? `<meta property="og:image" content="${esc(img)}"><meta name="twitter:card" content="summary_large_image">` : ''}
+${opts.ld ? `<script type="application/ld+json">${JSON.stringify(opts.ld).replace(/</g, '\\u003c')}</script>` : ''}
+<link rel="preconnect" href="https://fonts.googleapis.com"><link href="https://fonts.googleapis.com/css2?${fonts}&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/site.css"></head><body style="--accent:${esc(s.accent)}"${opts.clearCart ? ' data-clear-cart="1"' : ''}${analytics ? ' data-analytics="1"' : ''}${ar ? ' data-lang="ar"' : ''}>
+<a class="skip" href="#main">${t('Skip to content')}</a>
+${tx('announcement') ? `<div class="announce">${esc(tx('announcement'))}</div>` : ''}
 <header class="top"><div class="wrap top-in">
-<a class="logo${s.logo ? ' has-logo' : ''}" href="/" aria-label="${esc(s.name)} home">${s.logo ? `<img class="logo-img" src="${esc(s.logo)}" alt="">` : ''}<span class="wm">${esc(s.name)}</span></a>
-<nav id="nav" class="nav" aria-label="Main"><a href="/#shop">Shop</a><a href="/#collections">Categories</a><a href="/#story">Our story</a><a href="/#visit">Contact</a></nav>
-<div class="top-act"><a class="bag" href="/cart" aria-label="Shopping bag"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M6 8h12l-1 12H7L6 8z"/><path d="M9 8V6a3 3 0 0 1 6 0v2"/></svg><span class="bag-n" id="bagn">0</span></a>
+<a class="logo${s.logo ? ' has-logo' : ''}" href="/" aria-label="${esc(s.name)}">${s.logo ? `<img class="logo-img" src="${esc(s.logo)}" alt="">` : ''}<span class="wm">${esc(s.name)}</span></a>
+<nav id="nav" class="nav" aria-label="Main"><a href="/#shop">${t('Shop')}</a><a href="/#collections">${t('Categories')}</a><a href="/#story">${t('Our story')}</a><a href="/contact">${t('Contact')}</a></nav>
+<div class="top-act"><button class="lang" id="langbtn" type="button" data-lang="${ar ? 'en' : 'ar'}">${ar ? 'English' : '\u0639\u0631\u0628\u064a'}</button><a class="wl" href="/wishlist" aria-label="${t('Wishlist')}"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10z"/></svg><span class="bag-n" id="wln" hidden>0</span></a><a class="bag" href="/cart" aria-label="${t('Your bag')}"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M6 8h12l-1 12H7L6 8z"/><path d="M9 8V6a3 3 0 0 1 6 0v2"/></svg><span class="bag-n" id="bagn">0</span></a>
 <button class="burger" id="burger" aria-label="Menu" aria-expanded="false" aria-controls="nav"><span></span><span></span><span></span></button></div>
 </div></header>
 <main id="main">${body}</main>
 <footer class="foot"><div class="wrap foot-in">
-<div class="foot-brand">${s.logo ? `<img class="foot-logo" src="${esc(s.logo)}" alt="">` : ''}<div class="foot-name">${esc(s.name)}</div><p>${esc(s.heroText)}</p></div>
-<div><h4>Shop</h4>${cats.map((c) => `<a href="/#shop" data-filter="${esc(c.id)}">${esc(c.name)}</a>`).join('') || '<a href="/#shop">All products</a>'}</div>
-<div><h4>Contact</h4>${ig ? `<a href="https://instagram.com/${esc(ig)}" target="_blank" rel="noopener">Instagram @${esc(ig)}</a>` : ''}${s.email ? `<a href="mailto:${esc(s.email)}">${esc(s.email)}</a>` : ''}<span>${nl2br(s.address)}</span></div>
+<div class="foot-brand">${s.logo ? `<img class="foot-logo" src="${esc(s.logo)}" alt="">` : ''}<div class="foot-name">${esc(s.name)}</div><p>${esc(tx('heroText'))}</p>${s.tradeLicense ? `<p class="small">${esc(s.tradeLicense)}</p>` : ''}${s.vatNumber ? `<p class="small">TRN: ${esc(s.vatNumber)}</p>` : ''}</div>
+<div><h4>${t('Shop')}</h4>${cats.map((c) => `<a href="/#shop" data-filter="${esc(c.id)}">${esc(c.name)}</a>`).join('') || `<a href="/#shop">${t('Shop')}</a>`}</div>
+<div><h4>${t('Help')}</h4>${pages.map((k) => `<a href="/page/${k}">${esc(t(PAGE_DEFAULTS[k].title))}</a>`).join('')}<a href="/track">${t('Track your order')}</a><a href="/contact">${t('Contact us')}</a></div>
+<div><h4>${t('Contact')}</h4>${ig ? `<a href="https://instagram.com/${esc(ig)}" target="_blank" rel="noopener">Instagram @${esc(ig)}</a>` : ''}${s.whatsapp ? `<a href="${waLink('')}" target="_blank" rel="noopener">WhatsApp</a>` : ''}${s.email ? `<a href="mailto:${esc(s.email)}">${esc(s.email)}</a>` : ''}<span>${nl2br(tx('address'))}</span></div>
 </div><div class="wrap foot-bot"><span>&copy; ${new Date().getFullYear()} ${esc(s.name)}</span><a href="/admin">Admin</a></div></footer>
-<script src="/site.js"></script>${opts.script ? `<script src="${opts.script}"></script>` : ''}</body></html>`;
+${s.whatsapp ? `<a class="wa" href="${waLink(opts.waText || 'Hello ' + s.name + ', I have a question.')}" target="_blank" rel="noopener" aria-label="${t('Chat on WhatsApp')}">${ICON_WA}</a>` : ''}
+${analytics ? `<div class="consent" id="consent" role="dialog" aria-label="Cookies" hidden><span>${t('We use cookies to understand how the site is used. Accept?')}</span><button type="button" class="btn sm gold" data-consent="yes">${t('Accept')}</button><button type="button" class="btn sm ghost" data-consent="no">${t('Decline')}</button></div>` : ''}
+${ar ? '<script src="/i18n.js"></script>' : ''}<script src="/site.js"></script>${opts.script ? `<script src="${opts.script}"></script>` : ''}</body></html>`;
 }
 function renderHome() {
   const s = store.settings;
-  return layout(s.sections.filter((x) => x.visible).map((x) => renderSection(x.id, s)).join('\n'));
+  return layout(s.sections.filter((x) => x.visible).map((x) => renderSection(x.id, s)).join('\n'), '', {
+    path: '/', ld: { '@context': 'https://schema.org', '@type': 'Store', name: s.name, url: SITE_URL, image: s.logo ? absUrl(s.logo) : undefined, description: s.heroText, address: s.address, email: s.email || undefined, sameAs: igHandle(s) ? ['https://instagram.com/' + igHandle(s)] : undefined },
+  });
 }
-const buyButton = (p) => (p.stock > 0 && cents(p.price) ? '<button class="btn add">Add to bag</button>' : '<button class="btn add" disabled>Sold out</button>');
+const buyButton = (p) => (p.stock > 0 && cents(p.price) ? `<button class="btn add">${t('Add to bag')}</button>` : `<button class="btn add" disabled>${t('Sold out')}</button>`);
+const priceStr = (c) => store.settings.currency + fmt(c);
 function renderProduct(p) {
   const s = store.settings;
   const n = catNames(p);
-  return layout(`<section class="wrap pad pdp"><div class="pdp-img">${pic(p.image, n.sub || n.cat || 'Photo')}</div>
-<div class="pinfo" data-id="${esc(p.id)}"><div class="label">${esc([n.cat, n.sub].filter(Boolean).join(' / '))}</div><h1>${esc(p.name)}</h1>
-<p class="price big">${cents(p.price) ? esc(s.currency) + fmt(cents(p.price)) : ''}</p>${p.description ? `<p class="muted">${nl2br(p.description)}</p>` : ''}
-${p.stock > 0 && p.stock <= 5 ? `<p class="stock">Only ${p.stock} left</p>` : ''}${buyButton(p)}<p><a class="ul" href="/#shop">&larr; Back to shop</a></p></div></section>`, p.name);
+  const imgs = [p.image, ...(p.images || [])].filter(Boolean);
+  const revs = reviewsFor(p.id);
+  const avg = revs.length ? revs.reduce((a, r) => a + r.rating, 0) / revs.length : 0;
+  const rel = store.products.filter((x) => x.visible && x.id !== p.id && x.categoryId === p.categoryId && p.categoryId).slice(0, 4);
+  const price = cents(p.price);
+  const ld = { '@context': 'https://schema.org', '@type': 'Product', name: p.name, description: p.description || undefined, image: imgs.map(absUrl), offers: price ? { '@type': 'Offer', priceCurrency: String(s.currencyCode).toUpperCase(), price: fmt(price), availability: p.stock > 0 ? 'https://schema.org/InStock' : 'https://schema.org/OutOfStock', url: SITE_URL + '/product/' + p.id } : undefined, aggregateRating: revs.length ? { '@type': 'AggregateRating', ratingValue: avg.toFixed(1), reviewCount: revs.length } : undefined };
+  const gallery = `<div class="pdp-img">${imgs.length ? `<img id="pmain" src="${esc(imgs[0])}" alt="${esc(p.name)}">` : pic('', n.sub || n.cat || 'Photo')}${imgs.length > 1 ? `<div class="thumbs">${imgs.map((u, i) => `<button type="button" class="thumb${i ? '' : ' on'}" data-src="${esc(u)}" aria-label="Photo ${i + 1}"><img src="${esc(u)}" alt=""></button>`).join('')}</div>` : ''}</div>`;
+  const body = `<section class="wrap pad pdp">${gallery}
+<div class="pinfo" data-id="${esc(p.id)}"><div class="label">${esc([n.cat, n.sub].filter(Boolean).join(' / '))}</div><h1>${esc(pn(p))}</h1>
+${revs.length ? `<p class="rating"><span aria-hidden="true">${stars(Math.round(avg))}</span> ${avg.toFixed(1)} (${revs.length})</p>` : ''}
+<p class="price big">${price ? esc(priceStr(price)) : ''}</p>${pd(p) ? `<p class="muted">${nl2br(pd(p))}</p>` : ''}
+${p.stock > 0 && p.stock <= 5 ? `<p class="stock">${esc(t('Only {n} left').replace('{n}', p.stock))}</p>` : ''}<div class="pbtns">${buyButton(p)}<button class="btn ghost wish-b" type="button" data-wish="${esc(p.id)}" aria-pressed="false">&#9825; ${t('Save to wishlist')}</button></div>
+<p class="alt-order">${s.whatsapp ? `<a class="ul" href="${waLink(`Hi, I'd like to order: ${p.name} ${SITE_URL}/product/${p.id}`)}" target="_blank" rel="noopener">${t('Order on WhatsApp')}</a> &middot; ` : ''}<a class="ul" href="/contact?product=${encodeURIComponent(p.name)}">${t('Need a bulk order? Ask us')}</a></p>
+<p><a class="ul" href="/#shop">&larr; ${t('Back to shop')}</a></p></div></section>
+<section class="wrap pad revs"><h2 class="h2">${t('Reviews')}</h2>${revs.length ? revs.map((r) => `<div class="rev"><b>${esc(r.name)}</b> <span aria-label="${r.rating} of 5">${stars(r.rating)}</span><p>${esc(r.text)}</p></div>`).join('') : `<p class="muted">${t('No reviews yet. Be the first to share one.')}</p>`}
+<form class="revform" id="revform" data-product="${esc(p.id)}"><h3>${t('Write a review')}</h3><div class="two"><label class="fld">${t('Your name')}<input name="name" maxlength="60" required></label><label class="fld">${t('Rating')}<select name="rating"><option value="5">5 &#9733;</option><option value="4">4 &#9733;</option><option value="3">3 &#9733;</option><option value="2">2 &#9733;</option><option value="1">1 &#9733;</option></select></label></div><label class="fld">${t('Your review')}<textarea name="text" maxlength="800" rows="3" required></textarea></label><input class="hp" name="website" tabindex="-1" autocomplete="off" aria-hidden="true"><button class="btn dark" type="submit">${t('Send review')}</button><p class="note" role="status"></p></form></section>
+${rel.length ? `<section class="wrap pad"><h2 class="h2">${t('You may also like')}</h2><div class="grid rel">${rel.map((x) => `<article class="prod"><a class="tile" href="/product/${esc(x.id)}" aria-label="${esc(pn(x))}">${pic(x.image, catNames(x).sub || catNames(x).cat || 'Photo')}</a><div class="pmeta"><h3><a href="/product/${esc(x.id)}">${esc(pn(x))}</a></h3><div class="price">${cents(x.price) ? esc(priceStr(cents(x.price))) : ''}</div></div></article>`).join('')}</div></section>` : ''}`;
+  return layout(body, pn(p), { path: '/product/' + p.id, desc: p.description || `${p.name} from ${s.name}`, image: imgs[0], ogType: 'product', ld, waText: `Hi, I have a question about ${p.name}` });
 }
 function renderCartPage() {
-  return layout('<section class="wrap pad"><h1 class="h2">Your bag</h1><div id="cartapp" aria-live="polite">Loading&hellip;</div></section>', 'Bag', { script: '/cart.js' });
+  return layout(`<section class="wrap pad"><h1 class="h2">${t('Your bag')}</h1><div id="cartapp" aria-live="polite">${t('Loading…')}</div></section>`, t('Your bag'), { script: '/cart.js', noindex: true });
+}
+function orderTotals(o, s) {
+  const c = s.currency;
+  return `<tr><td>${t('Subtotal')}</td><td class="r">${esc(c)}${fmt(o.subtotalCents)}</td></tr>${o.discountCents ? `<tr><td>${t('Discount')} (${esc(o.coupon)})</td><td class="r">-${esc(c)}${fmt(o.discountCents)}</td></tr>` : ''}<tr><td>${t('Shipping')}</td><td class="r">${o.method === 'pickup' ? t('Pickup') : esc(c) + fmt(o.shippingCents)}</td></tr>${o.vatCents ? `<tr><td>${t('VAT')} ${o.vatRate}%${o.vatIncluded ? ' (' + t('included') + ')' : ''}</td><td class="r">${esc(c)}${fmt(o.vatCents)}</td></tr>` : ''}<tr class="tot"><td>${t('Total')}</td><td class="r">${esc(c)}${fmt(o.totalCents)}</td></tr>`;
 }
 function renderOrder(o) {
   const s = store.settings;
   const lines = o.items.map((i) => `<tr><td>${esc(i.name)} &times; ${i.qty}</td><td class="r">${esc(s.currency)}${fmt(i.cents * i.qty)}</td></tr>`).join('');
   const msg = o.status === 'paid' ? 'Payment received. Thank you!' : o.status === 'cancelled' ? 'This order was cancelled.' : o.status === 'shipped' ? 'Your order is on its way.' : o.payment === 'cod' ? 'Order received. You will pay on delivery.' : 'Waiting for payment confirmation. Refresh in a moment.';
-  return layout(`<section class="wrap pad"><h1 class="h2">Order ${esc(o.number)}</h1><p class="lead">${esc(msg)}</p>
-<table class="sum"><tbody>${lines}<tr><td>Shipping</td><td class="r">${esc(s.currency)}${fmt(o.shippingCents)}</td></tr><tr class="tot"><td>Total</td><td class="r">${esc(s.currency)}${fmt(o.totalCents)}</td></tr></tbody></table>
-<p class="muted">Shipping to: ${esc(o.customer.name)}, ${esc(o.customer.address1)}, ${esc(o.customer.city)} ${esc(o.customer.postcode)}, ${esc(o.customer.country)}<br>Email: ${esc(o.customer.email)}</p>
-<p><a class="btn dark" href="/">Continue shopping</a></p></section>`, 'Order ' + o.number, { clearCart: o.status !== 'cancelled' });
+  const tr = o.tracking && o.tracking.number ? `<p class="muted"><b>${t('Tracking')}:</b> ${esc(o.tracking.courier || '')} ${o.tracking.url ? `<a class="ul" href="${esc(o.tracking.url)}" target="_blank" rel="noopener">${esc(o.tracking.number)}</a>` : esc(o.tracking.number)}</p>` : '';
+  return layout(`<section class="wrap pad"><h1 class="h2">${t('Order')} ${esc(o.number)}</h1><p class="lead">${esc(t(msg))}</p>
+<table class="sum"><tbody>${lines}${orderTotals(o, s)}</tbody></table>${tr}
+<p class="muted">${o.method === 'pickup' ? esc(t('Pickup') + ': ' + (s.pickupNote || '')) : 'Shipping to: ' + esc(o.customer.name) + ', ' + esc(o.customer.address1) + ', ' + esc(o.customer.city) + ' ' + esc(o.customer.region || '') + ', ' + esc(o.customer.country)}<br>Email: ${esc(o.customer.email)}</p>
+<p><a class="btn dark" href="/">${t('Continue shopping')}</a> <a class="btn ghost" href="/order/${esc(o.id)}/invoice?t=${esc(o.token)}">${t('View invoice')}</a></p></section>`, t('Order') + ' ' + o.number, { clearCart: o.status !== 'cancelled', noindex: true });
+}
+function renderInvoice(o, slip) {
+  const s = store.settings;
+  const taxInv = Number(s.vatRate) > 0 && s.vatNumber;
+  const rows = slip
+    ? o.items.map((i) => `<tr><td>${esc(i.name)}</td><td class="r">${i.qty}</td></tr>`).join('')
+    : o.items.map((i) => `<tr><td>${esc(i.name)}</td><td class="r">${i.qty}</td><td class="r">${esc(s.currency)}${fmt(i.cents)}</td><td class="r">${esc(s.currency)}${fmt(i.cents * i.qty)}</td></tr>`).join('');
+  const c = o.customer;
+  const body = `<section class="wrap pad invoice"><div class="inv-head"><div><h1 class="h2">${slip ? 'Packing slip' : taxInv ? 'Tax invoice' : 'Invoice'}</h1><p><b>${esc(s.name)}</b><br>${nl2br(s.address)}${s.email ? '<br>' + esc(s.email) : ''}${s.vatNumber ? '<br>TRN: ' + esc(s.vatNumber) : ''}${s.tradeLicense ? '<br>' + esc(s.tradeLicense) : ''}</p></div>
+<div class="r"><p><b>${esc(o.number)}</b><br>${new Date(o.created).toLocaleDateString('en-GB')}<br>${o.payment === 'card' ? 'Card' : 'Pay on delivery'} &middot; ${esc(o.status)}</p></div></div>
+<p><b>${slip ? 'Ship to' : 'Bill to'}</b><br>${esc(c.name)}<br>${o.method === 'pickup' ? 'Store pickup' : [c.address1, c.address2, c.city, c.region, c.postcode, c.country].filter(Boolean).map(esc).join(', ')}<br>${esc(c.email)}${c.phone ? '<br>' + esc(c.phone) : ''}</p>
+<table class="sum inv"><thead><tr><th>Item</th><th class="r">Qty</th>${slip ? '' : '<th class="r">Price</th><th class="r">Amount</th>'}</tr></thead><tbody>${rows}</tbody></table>
+${slip ? (o.tracking && o.tracking.number ? `<p>Courier: ${esc(o.tracking.courier || '')} ${esc(o.tracking.number)}</p>` : '') : `<table class="sum"><tbody>${orderTotals(o, s)}</tbody></table>`}
+<p class="noprint"><button class="btn dark" type="button" data-print>Print</button> <a class="btn ghost" href="/admin" data-back>Back</a></p></section>`;
+  return layout(body, (slip ? 'Packing slip ' : 'Invoice ') + o.number, { noindex: true });
+}
+function renderPage(key) {
+  const pg = pageOf(key);
+  return layout(`<section class="wrap pad prose"><h1 class="h2">${esc(t(pg.title))}</h1>${md(pg.body)}</section>`, t(pg.title), { path: '/page/' + key, desc: String(pg.body).replace(/[#\n]+/g, ' ').slice(0, 200) });
+}
+function renderContact(product) {
+  const s = store.settings;
+  return layout(`<section class="wrap pad split"><div class="visit-info"><div class="label">${t('Get in touch')}</div><h1 class="h2">${t('Contact us')}</h1><p class="muted">${nl2br(tx('address'))}</p><p class="muted">${nl2br(tx('hours'))}</p>${s.email ? `<p><a class="ul" href="mailto:${esc(s.email)}">${esc(s.email)}</a></p>` : ''}${s.whatsapp ? `<p><a class="ul" href="${waLink('')}" target="_blank" rel="noopener">WhatsApp</a></p>` : ''}</div>
+<form class="enq card-box" id="enqform"><h2>${t('Custom orders')}</h2><p class="muted">${t('Ask us about bulk gifting')}</p><div class="two"><label class="fld">${t('Your name')}<input name="name" maxlength="100" required></label><label class="fld">${t('Email')}<input name="email" type="email" maxlength="120"></label></div>
+<label class="fld">${t('Phone')}<input name="phone" type="tel" maxlength="30"></label><input type="hidden" name="product" value="${esc(product || '')}">${product ? `<p class="muted">&#10003; ${esc(product)}</p>` : ''}<label class="fld">${t('Message')}<textarea name="message" rows="4" maxlength="1500" required></textarea></label><input class="hp" name="website" tabindex="-1" autocomplete="off" aria-hidden="true"><button class="btn dark" type="submit">${t('Send message')}</button><p class="note" role="status"></p></form></section>`, t('Contact us'), { path: '/contact' });
+}
+function renderTrack() {
+  return layout(`<section class="wrap pad prose"><h1 class="h2">${t('Track your order')}</h1><form class="enq" id="trackform"><label class="fld">${t('Order number')}<input name="number" placeholder="A1001" required></label><label class="fld">${t('Email')}<input name="email" type="email" required></label><button class="btn dark" type="submit">${t('Find my order')}</button><p class="note" role="alert"></p></form></section>`, t('Track your order'), { path: '/track' });
+}
+function renderWishlist() {
+  return layout(`<section class="wrap pad"><h1 class="h2">${t('Saved items')}</h1><div id="wishapp"><p class="muted">${t('Loading…')}</p></div></section>`, t('Wishlist'), { script: '/wishlist.js', noindex: true });
+}
+function sitemapXml() {
+  const urls = ['/', '/contact', '/track', ...Object.keys(PAGE_DEFAULTS).map((k) => '/page/' + k), ...store.products.filter((p) => p.visible).map((p) => '/product/' + p.id)];
+  return `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls.map((u) => `<url><loc>${esc(SITE_URL + u)}</loc></url>`).join('\n')}\n</urlset>\n`;
 }
 
 /* ---------- email (minimal SMTP client, no dependencies) ---------- */
@@ -440,13 +662,30 @@ function sendMail(mail) { // never throws; logs failures so an email problem can
   if (!emailReady()) return Promise.resolve(false);
   return smtpSend(mail).then(() => true, (e) => { console.error('Email failed:', e.message); return false; });
 }
+function lowStockCheck() { // one email when a product first drops to the alert level
+  const limit = Number(store.settings.lowStock);
+  if (!limit || !EMAIL_RE.test(store.settings.notifyEmail || '')) return;
+  const low = [];
+  for (const p of store.products) {
+    if (p.stock <= limit) { if (!p.lowAlerted) { p.lowAlerted = true; low.push(p); } } else if (p.lowAlerted) delete p.lowAlerted;
+  }
+  if (!low.length) return;
+  saveStore();
+  sendMail({ to: store.settings.notifyEmail, subject: 'Low stock: ' + low.map((p) => p.name).join(', ').slice(0, 80), text: low.map((p) => `${p.name}: ${p.stock} left`).join('\n') + `\n\nUpdate stock: ${SITE_URL}/admin\n` });
+}
+function shippedMail(order) {
+  const st = store.settings;
+  if (!st.emailCustomer || !EMAIL_RE.test(order.customer.email)) return;
+  const t = order.tracking && order.tracking.number ? `\nCourier: ${order.tracking.courier || '-'}\nTracking number: ${order.tracking.number}${order.tracking.url ? '\nTrack it: ' + order.tracking.url : ''}\n` : '';
+  sendMail({ to: order.customer.email, subject: `Your order ${order.number} is on its way`, text: `Hi ${order.customer.name},\n\nGood news, your order ${order.number} has been shipped.\n${t}\nView your order: ${SITE_URL}/order/${order.id}?t=${order.token}\n\n${st.name}\n` });
+}
 function notifyOrder(order) {
   const st = store.settings;
   const money = (c) => st.currency + fmt(c);
   const lines = order.items.map((i) => `  ${i.qty} x ${i.name}  (${money(i.cents)} each)`).join('\n');
   const c = order.customer;
   const addr = [c.address1, c.address2, c.city, c.region, c.postcode, c.country].filter(Boolean).join(', ');
-  const totals = `Subtotal: ${money(order.subtotalCents)}\nShipping: ${money(order.shippingCents)}\nTotal:    ${money(order.totalCents)}`;
+  const totals = `Subtotal: ${money(order.subtotalCents)}${order.discountCents ? `\nDiscount (${order.coupon}): -${money(order.discountCents)}` : ''}\nShipping: ${order.method === 'pickup' ? 'Pickup' : money(order.shippingCents)}${order.vatCents ? `\nVAT ${order.vatRate}%${order.vatIncluded ? ' (included)' : ''}: ${money(order.vatCents)}` : ''}\nTotal:    ${money(order.totalCents)}`;
   const how = order.payment === 'card' ? 'Card (paid)' : 'Pay on delivery';
   if (EMAIL_RE.test(st.notifyEmail || '')) {
     sendMail({ to: st.notifyEmail, subject: `New order ${order.number} (${money(order.totalCents)})`,
@@ -491,7 +730,7 @@ function restock(order) {
 }
 function setStatus(order, status) {
   if (order.status === 'cancelled') return false; // cancelled orders stay cancelled
-  if (status === 'cancelled') restock(order);
+  if (status === 'cancelled') { restock(order); const c = order.coupon && store.coupons.find((x) => x.code === order.coupon); if (c && c.uses > 0) c.uses--; }
   order.status = status;
   order.updated = new Date().toISOString();
   return true;
@@ -515,11 +754,16 @@ function buildOrder(body) {
     address1: str(c.address1, 150).trim(), address2: str(c.address2, 150).trim(), city: str(c.city, 80).trim(),
     region: str(c.region, 80).trim(), postcode: str(c.postcode, 20).trim(), country: str(c.country, COUNTRY_MAX).trim(),
   };
-  if (!customer.name || !customer.address1 || !customer.city || !customer.postcode || !customer.country) throw Object.assign(new Error('Please complete your delivery details.'), { code: 400 });
+  const pickup = body.method === 'pickup' && store.settings.pickupEnabled;
+  if (pickup) { customer.address1 = customer.address1 || 'Store pickup'; customer.city = customer.city || '-'; customer.country = customer.country || '-'; }
+  if (!customer.name || !customer.address1 || !customer.city || !customer.country) throw Object.assign(new Error('Please complete your delivery details.'), { code: 400 });
+  if (customer.phone.replace(/\D/g, '').length < 7) throw Object.assign(new Error('Please enter a phone number we can reach you on.'), { code: 400 });
+  if (!pickup && store.settings.shippingZones.length && !store.settings.shippingZones.some((z) => z.name === customer.region)) throw Object.assign(new Error('Please choose your emirate.'), { code: 400 });
   if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(customer.email)) throw Object.assign(new Error('Enter a valid email address.'), { code: 400 });
   const subtotal = items.reduce((t, i) => t + i.cents * i.qty, 0);
-  const shippingCents = shippingFor(subtotal);
-  return { items, customer, subtotalCents: subtotal, shippingCents, totalCents: subtotal + shippingCents };
+  const q = quote(subtotal, { code: body.coupon, region: customer.region, method: pickup ? 'pickup' : 'delivery' });
+  if (body.coupon && q.couponBad) throw Object.assign(new Error('That discount code is not valid for this order.'), { code: 400 });
+  return { items, customer, method: pickup ? 'pickup' : 'delivery', subtotalCents: subtotal, discountCents: q.discount, coupon: q.code, shippingCents: q.shipping, vatCents: q.vat, vatRate: q.vatRate, vatIncluded: q.vatIncluded, totalCents: q.total };
 }
 async function stripeSession(order) {
   const s = store.settings;
@@ -644,7 +888,15 @@ function checkoutLimited(ip) {
 // release stock held by card orders that were never paid
 setInterval(() => {
   let changed = false;
-  for (const o of store.orders) if (o.status === 'pending' && o.payment === 'card' && Date.now() - Date.parse(o.created) > 60 * 60 * 1000) { setStatus(o, 'cancelled'); changed = true; }
+  for (const o of store.orders) {
+    if (o.status !== 'pending' || o.payment !== 'card') continue;
+    const age = Date.now() - Date.parse(o.created);
+    if (age > 60 * 60 * 1000) { setStatus(o, 'cancelled'); changed = true; }
+    else if (age > 25 * 60 * 1000 && !o.reminded && store.settings.emailCustomer && EMAIL_RE.test(o.customer.email)) {
+      o.reminded = true; changed = true;
+      sendMail({ to: o.customer.email, subject: `Your ${store.settings.name} order is waiting`, text: `Hi ${o.customer.name},\n\nYou started order ${o.number} but have not completed payment. We are holding your items for a little while longer.\n\nFinish here: ${SITE_URL}/cart\n\n${store.settings.name}\n` });
+    }
+  }
   if (changed) saveStore();
 }, 10 * 60 * 1000).unref();
 
@@ -672,6 +924,16 @@ function applySettings(inp) {
   if ('emailCustomer' in inp) s.emailCustomer = inp.emailCustomer === true;
   if ('accent' in inp && /^#[0-9a-fA-F]{6}$/.test(inp.accent)) s.accent = inp.accent;
   if ('heroLayout' in inp && ['image-right', 'image-left', 'centered'].includes(inp.heroLayout)) s.heroLayout = inp.heroLayout;
+  if ('vatRate' in inp) { const v = Number(inp.vatRate); s.vatRate = Number.isFinite(v) && v >= 0 && v <= 30 ? String(v) : '0'; }
+  if ('vatIncluded' in inp) s.vatIncluded = inp.vatIncluded !== false;
+  for (const [k, n] of [['vatNumber', 40], ['tradeLicense', 60], ['pickupNote', 200]]) if (k in inp) s[k] = str(inp[k], n);
+  if ('whatsapp' in inp) s.whatsapp = String(inp.whatsapp || '').replace(/\D/g, '').slice(0, 15);
+  if ('ga4' in inp) s.ga4 = /^G-[A-Z0-9]{4,14}$/.test(String(inp.ga4).trim()) ? String(inp.ga4).trim() : '';
+  if ('metaPixel' in inp) s.metaPixel = /^\d{5,20}$/.test(String(inp.metaPixel).trim()) ? String(inp.metaPixel).trim() : '';
+  if ('lowStock' in inp) s.lowStock = String(Math.max(0, Math.min(1000, Math.floor(Number(inp.lowStock)) || 0)));
+  if ('pickupEnabled' in inp) s.pickupEnabled = inp.pickupEnabled === true;
+  if (Array.isArray(inp.shippingZones)) s.shippingZones = inp.shippingZones.slice(0, 30).map((z) => ({ name: str(z && z.name, 40).trim(), fee: z && z.fee !== '' && z.fee != null ? fmt(cents(z.fee)) : '', freeOver: z && z.freeOver !== '' && z.freeOver != null ? fmt(cents(z.freeOver)) : '' })).filter((z) => z.name);
+  if (inp.ar && typeof inp.ar === 'object') { s.ar = {}; for (const k of ['announcement', 'heroLabel', 'heroTitle', 'heroText', 'storyLabel', 'storyTitle', 'storyText', 'address', 'hours']) if (typeof inp.ar[k] === 'string' && inp.ar[k].trim()) s.ar[k] = str(inp.ar[k], k === 'storyText' ? 2000 : 400); }
   if ('logo' in inp) s.logo = cleanImg(inp.logo);
   if ('heroImage' in inp) s.heroImage = cleanImg(inp.heroImage);
   if ('storyImage' in inp) s.storyImage = cleanImg(inp.storyImage);
@@ -692,7 +954,10 @@ function cleanProduct(inp, base) {
     categoryId: catById(inp.categoryId) ? inp.categoryId : '',
     subId: (catById(inp.categoryId) || { subs: [] }).subs.some((x) => x.id === inp.subId) ? inp.subId : '',
     description: str(inp.description, 500),
+    nameAr: str(inp.nameAr, 120).trim(), descAr: str(inp.descAr, 500),
     image: cleanImg(inp.image),
+    images: (Array.isArray(inp.images) ? inp.images : []).map(cleanImg).filter(Boolean).slice(0, 5),
+    lowAlerted: base.lowAlerted,
     visible: inp.visible !== false,
   };
 }
@@ -709,9 +974,12 @@ async function api(req, res, url) {
   if (p === '/api/login' && m === 'POST') {
     if (tooManyFails(ip)) return json(res, 429, { error: 'Too many attempts. Try again in 15 minutes.' });
     const b = await readJson(req);
-    if (typeof b.password === 'string' && checkPassword(b.password)) {
+    const uname = String(b.username || '').trim().toLowerCase();
+    const staff = uname && uname !== 'owner' ? staffByName(uname) : null;
+    const good = typeof b.password === 'string' && (uname && uname !== 'owner' ? !!staff && checkStaffPw(staff, b.password) : checkPassword(b.password));
+    if (good) {
       fails.delete(ip);
-      return json(res, 200, { ok: true }, { 'Set-Cookie': `sid=${makeToken()}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${SESSION_MS / 1000}${SECURE_COOKIE ? '; Secure' : ''}` });
+      return json(res, 200, { ok: true }, { 'Set-Cookie': `sid=${staff ? makeToken(staff.name, 'staff') : makeToken()}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${SESSION_MS / 1000}${SECURE_COOKIE ? '; Secure' : ''}` });
     }
     noteFail(ip);
     return json(res, 401, { error: 'Wrong password.' });
@@ -719,9 +987,16 @@ async function api(req, res, url) {
   if (p === '/api/products' && m === 'GET') {
     const st = store.settings;
     return json(res, 200, {
-      currency: st.currency, shippingFlat: cents(st.shippingFlat), freeOver: cents(st.freeOver), card: cardReady(), gateway: cardReady() ? GATEWAY : '', cod: COD_ON,
-      products: store.products.filter((x) => x.visible).map((x) => ({ id: x.id, name: x.name, cents: cents(x.price), stock: x.stock, image: x.image })),
+      currency: st.currency, shippingFlat: cents(st.shippingFlat), freeOver: cents(st.freeOver), card: cardReady(),
+      zones: st.shippingZones.map((z) => z.name), pickup: !!st.pickupEnabled, pickupNote: st.pickupNote, vatRate: Number(st.vatRate) || 0, vatIncluded: st.vatIncluded !== false, hasCoupons: store.coupons.some((c) => c.active), gateway: cardReady() ? GATEWAY : '', cod: COD_ON,
+      products: store.products.filter((x) => x.visible).map((x) => ({ id: x.id, name: x.name, cents: cents(x.price), stock: x.stock, image: x.image, nameAr: x.nameAr || '' })),
     });
+  }
+  if (p === '/api/quote' && m === 'POST') {
+    const b = await readJson(req);
+    let sub = 0;
+    for (const it of Array.isArray(b.items) ? b.items.slice(0, 50) : []) { const pr = store.products.find((x) => x.id === it.id && x.visible); const q = Math.floor(Number(it.qty)); if (pr && q >= 1) sub += cents(pr.price) * Math.min(q, 100000); }
+    return json(res, 200, quote(sub, { code: b.coupon, region: b.region, method: b.method }));
   }
   if (p === '/api/checkout' && m === 'POST') {
     if (checkoutLimited(ip)) return json(res, 429, { error: 'Too many requests. Please wait a minute.' });
@@ -737,7 +1012,9 @@ async function api(req, res, url) {
       created: new Date().toISOString(), ...built,
     };
     store.orders.push(order);
+    if (order.coupon) { const c = store.coupons.find((x) => x.code === order.coupon); if (c) c.uses = (c.uses || 0) + 1; }
     saveStore();
+    lowStockCheck();
     if (!card) { notifyOrder(order); return json(res, 200, { redirect: `/order/${order.id}?t=${order.token}` }); }
     try {
       if (GATEWAY === 'phonepe') {
@@ -774,14 +1051,71 @@ async function api(req, res, url) {
     }
     return json(res, 200, { received: true });
   }
+  if (p === '/api/enquiry' && m === 'POST') {
+    if (checkoutLimited(ip)) return json(res, 429, { error: 'Too many requests. Please wait a minute.' });
+    const b = await readJson(req);
+    if (b.website) return json(res, 200, { ok: true }); // honeypot: bots fill this in
+    const e = { id: crypto.randomBytes(6).toString('hex'), created: new Date().toISOString(), name: str(b.name, 100).trim(), email: str(b.email, 120).trim(), phone: str(b.phone, 30).trim(), message: str(b.message, 1500).trim(), product: str(b.product, 120).trim(), done: false };
+    if (!e.name || !e.message) return json(res, 400, { error: 'Please enter your name and message.' });
+    if (!EMAIL_RE.test(e.email) && e.phone.replace(/\D/g, '').length < 7) return json(res, 400, { error: 'Please give an email or phone number so we can reply.' });
+    store.enquiries.push(e);
+    if (store.enquiries.length > 500) store.enquiries.shift();
+    saveStore();
+    if (EMAIL_RE.test(store.settings.notifyEmail || '')) sendMail({ to: store.settings.notifyEmail, subject: 'New enquiry from ' + e.name, text: `${e.message}\n\nName: ${e.name}\nEmail: ${e.email}\nPhone: ${e.phone}${e.product ? '\nAbout: ' + e.product : ''}\n\nSee it: ${SITE_URL}/admin\n` });
+    return json(res, 200, { ok: true });
+  }
+  if (p === '/api/review' && m === 'POST') {
+    if (checkoutLimited(ip)) return json(res, 429, { error: 'Too many requests. Please wait a minute.' });
+    const b = await readJson(req);
+    if (b.website) return json(res, 200, { ok: true });
+    const pr = store.products.find((x) => x.id === b.productId && x.visible);
+    const rating = Math.floor(Number(b.rating));
+    const r = { id: crypto.randomBytes(6).toString('hex'), productId: pr && pr.id, created: new Date().toISOString(), name: str(b.name, 60).trim(), rating, text: str(b.text, 800).trim(), approved: false };
+    if (!pr || !r.name || !(rating >= 1 && rating <= 5) || !r.text) return json(res, 400, { error: 'Please add your name, a star rating and a few words.' });
+    store.reviews.push(r);
+    if (store.reviews.length > 1000) store.reviews.shift();
+    saveStore();
+    return json(res, 200, { ok: true });
+  }
+  if (p === '/api/track' && m === 'POST') {
+    if (checkoutLimited(ip)) return json(res, 429, { error: 'Too many requests. Please wait a minute.' });
+    const b = await readJson(req);
+    const num = String(b.number || '').trim().toUpperCase().replace(/^#/, '');
+    const o = store.orders.find((x) => x.number === num && x.customer.email.toLowerCase() === String(b.email || '').trim().toLowerCase());
+    return o ? json(res, 200, { redirect: `/order/${o.id}?t=${o.token}` }) : json(res, 404, { error: 'We could not find an order with that number and email.' });
+  }
   if (p === '/api/session') return json(res, 200, { admin: isAdmin(req) });
 
   // everything below needs admin; writes also need the custom header (CSRF guard)
-  if (!isAdmin(req)) return json(res, 401, { error: 'Not signed in.' });
+  const sess = sessionOf(req);
+  if (!sess || !staffStillExists(sess)) return json(res, 401, { error: 'Not signed in.' });
   if (m !== 'GET' && req.headers['x-requested-with'] !== 'admin') return json(res, 403, { error: 'Bad request.' });
+  const owner = (sess.r || 'owner') === 'owner';
+  if (!owner && /^\/api\/admin\/(payments|settings|categories|coupons|pages|staff|backup|test-email)/.test(p)) return json(res, 403, { error: 'Only the shop owner can do that.' });
 
   if (p === '/api/logout' && m === 'POST') return json(res, 200, { ok: true }, { 'Set-Cookie': 'sid=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0' });
-  if (p === '/api/admin/data' && m === 'GET') return json(res, 200, { ...store, emailReady: emailReady() });
+  if (p === '/api/admin/data' && m === 'GET') return json(res, 200, { ...store, emailReady: emailReady(), pagesResolved: Object.fromEntries(Object.keys(PAGE_DEFAULTS).map((k) => [k, pageOf(k)])), role: owner ? 'owner' : 'staff', user: sess.u || 'owner', staff: owner ? auth.users.map((u) => u.name) : [] });
+  if (p === '/api/admin/backup' && m === 'GET') {
+    const body = JSON.stringify({ exportedAt: new Date().toISOString(), store }, null, 2);
+    return send(res, 200, body, { 'Content-Type': 'application/json', 'Content-Disposition': `attachment; filename="shop-backup-${new Date().toISOString().slice(0, 10)}.json"`, 'Cache-Control': 'no-store' });
+  }
+  if (p === '/api/admin/staff' && m === 'POST') {
+    const b = await readJson(req);
+    const name = String(b.name || '').trim().toLowerCase();
+    if (!/^[a-z0-9._-]{3,30}$/.test(name) || name === 'owner') return json(res, 400, { error: 'Username: 3-30 letters, numbers, dot, dash or underscore.' });
+    if (staffByName(name)) return json(res, 400, { error: 'That username already exists.' });
+    if (typeof b.password !== 'string' || b.password.length < 10) return json(res, 400, { error: 'Password must be at least 10 characters.' });
+    const salt = crypto.randomBytes(16).toString('hex');
+    auth.users.push({ name, salt, hash: hashPw(b.password, salt) });
+    writeJson(AUTH_FILE, auth);
+    return json(res, 200, { staff: auth.users.map((u) => u.name) });
+  }
+  const sm = p.match(/^\/api\/admin\/staff\/([a-z0-9._-]+)$/);
+  if (sm && m === 'DELETE') {
+    auth.users = auth.users.filter((u) => u.name !== sm[1]);
+    writeJson(AUTH_FILE, auth);
+    return json(res, 200, { staff: auth.users.map((u) => u.name) });
+  }
   if (p === '/api/admin/test-email' && m === 'POST') {
     const to = store.settings.notifyEmail;
     if (!emailReady()) return json(res, 400, { error: 'Email server is not configured yet (see README: SMTP settings).' });
@@ -880,6 +1214,42 @@ async function api(req, res, url) {
       return json(res, 200, { ok: true, live: j.livemode === true });
     } catch { return json(res, 502, { error: 'Could not reach Stripe. Check the internet connection.' }); }
   }
+  if (p === '/api/admin/coupons' && m === 'PUT') {
+    const list = (await readJson(req)).coupons;
+    const out = [];
+    for (const c of Array.isArray(list) ? list.slice(0, 100) : []) {
+      const code = String(c.code || '').toUpperCase().replace(/[^A-Z0-9_-]/g, '').slice(0, 24);
+      if (!code || out.some((x) => x.code === code)) continue;
+      const type = c.type === 'fixed' ? 'fixed' : 'percent';
+      const value = Math.max(0, Math.min(type === 'percent' ? 100 : 1000000, Number(c.value) || 0));
+      if (!value) continue;
+      const old = store.coupons.find((x) => x.code === code);
+      out.push({ code, type, value, minCents: cents(c.min), maxUses: Math.max(0, Math.floor(Number(c.maxUses)) || 0), active: c.active !== false, uses: old ? old.uses : 0 });
+    }
+    store.coupons = out;
+    saveStore();
+    return json(res, 200, { coupons: store.coupons });
+  }
+  const eq = p.match(/^\/api\/admin\/enquiries\/([a-f0-9]+)$/);
+  if (eq) {
+    const i = store.enquiries.findIndex((x) => x.id === eq[1]);
+    if (i < 0) return json(res, 404, { error: 'Not found.' });
+    if (m === 'PUT') { store.enquiries[i].done = (await readJson(req)).done === true; saveStore(); return json(res, 200, store.enquiries[i]); }
+    if (m === 'DELETE') { store.enquiries.splice(i, 1); saveStore(); return json(res, 200, { ok: true }); }
+  }
+  const rv = p.match(/^\/api\/admin\/reviews\/([a-f0-9]+)$/);
+  if (rv) {
+    const i = store.reviews.findIndex((x) => x.id === rv[1]);
+    if (i < 0) return json(res, 404, { error: 'Not found.' });
+    if (m === 'PUT') { store.reviews[i].approved = (await readJson(req)).approved === true; saveStore(); return json(res, 200, store.reviews[i]); }
+    if (m === 'DELETE') { store.reviews.splice(i, 1); saveStore(); return json(res, 200, { ok: true }); }
+  }
+  if (p === '/api/admin/pages' && m === 'PUT') {
+    const b = await readJson(req);
+    for (const k of Object.keys(PAGE_DEFAULTS)) if (b[k] && typeof b[k] === 'object') store.pages[k] = { title: str(b[k].title, 80).trim() || PAGE_DEFAULTS[k].title, body: str(b[k].body, 20000) };
+    saveStore();
+    return json(res, 200, { pages: store.pages });
+  }
   if (p === '/api/admin/settings' && m === 'PUT') {
     applySettings(await readJson(req));
     saveStore();
@@ -931,14 +1301,22 @@ async function api(req, res, url) {
     const b = await readJson(req);
     if (!o) return json(res, 404, { error: 'Not found.' });
     if (!['pending', 'paid', 'shipped', 'cancelled'].includes(b.status)) return json(res, 400, { error: 'Bad status.' });
-    if (!setStatus(o, b.status)) return json(res, 400, { error: 'Cancelled orders cannot be changed.' });
+    const was = o.status;
+    if (b.tracking && typeof b.tracking === 'object') {
+      const u = str(b.tracking.url, 300).trim();
+      o.tracking = { courier: str(b.tracking.courier, 60).trim(), number: str(b.tracking.number, 80).trim(), url: /^https?:\/\//.test(u) ? u : '' };
+    }
+    if (b.status !== was && !setStatus(o, b.status)) return json(res, 400, { error: 'Cancelled orders cannot be changed.' });
     saveStore();
+    if (b.status === 'shipped' && was !== 'shipped') shippedMail(o);
     return json(res, 200, o);
   }
   if (p === '/api/admin/password' && m === 'POST') {
     const b = await readJson(req);
-    if (!checkPassword(b.current || '')) return json(res, 400, { error: 'Current password is wrong.' });
+    const me = owner ? null : staffByName(sess.u);
+    if (!(owner ? checkPassword(b.current || '') : me && checkStaffPw(me, b.current || ''))) return json(res, 400, { error: 'Current password is wrong.' });
     if (typeof b.next !== 'string' || b.next.length < 10) return json(res, 400, { error: 'New password must be at least 10 characters.' });
+    if (me) { me.salt = crypto.randomBytes(16).toString('hex'); me.hash = hashPw(b.next, me.salt); writeJson(AUTH_FILE, auth); return json(res, 200, { ok: true }); }
     auth.salt = crypto.randomBytes(16).toString('hex');
     auth.hash = hashPw(b.next, auth.salt);
     auth.secret = crypto.randomBytes(32).toString('hex'); // signs out every session
@@ -963,19 +1341,36 @@ http
       const p = decodeURIComponent(url.pathname);
       if (p.startsWith('/api/')) return await api(req, res, url);
       if (req.method !== 'GET' && req.method !== 'HEAD') return send(res, 405, 'Method not allowed');
-      if (p === '/') return send(res, 200, renderHome(), { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-cache' });
-      if (p === '/cart') return send(res, 200, renderCartPage(), { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' });
+      const html = (fn, cache = 'no-cache') => { LANG = cookies(req).lang === 'ar' ? 'ar' : 'en'; return send(res, 200, fn(), { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': cache, Vary: 'Cookie' }); };
+      const notFound = () => send(res, 404, 'Not found', { 'Content-Type': 'text/plain' });
+      if (p === '/') return html(renderHome);
+      if (p === '/cart') return html(renderCartPage, 'no-store');
+      if (p === '/contact') return html(() => renderContact(str(url.searchParams.get('product'), 120)));
+      if (p === '/track') return html(renderTrack);
+      if (p === '/wishlist') return html(renderWishlist, 'no-store');
+      if (p === '/robots.txt') return send(res, 200, `User-agent: *\nDisallow: /admin\nDisallow: /api/\nDisallow: /order/\nDisallow: /cart\nSitemap: ${SITE_URL}/sitemap.xml\n`, { 'Content-Type': 'text/plain' });
+      if (p === '/sitemap.xml') return send(res, 200, sitemapXml(), { 'Content-Type': 'application/xml' });
+      if (p === '/i18n.js') return send(res, 200, `window.AR=${JSON.stringify(AR)};window.T=function(k){return window.AR[k]||k};`, { 'Content-Type': 'text/javascript; charset=utf-8', 'Cache-Control': 'no-cache' });
+      if (p === '/analytics.js') {
+        const g = store.settings.ga4, px = store.settings.metaPixel;
+        const js = (g ? `(function(){var s=document.createElement('script');s.async=1;s.src='https://www.googletagmanager.com/gtag/js?id=${g}';document.head.appendChild(s);window.dataLayer=window.dataLayer||[];window.gtag=function(){dataLayer.push(arguments)};gtag('js',new Date());gtag('config','${g}');})();` : '') +
+          (px ? `!function(f,b,e,v,n,t,s){if(f.fbq)return;n=f.fbq=function(){n.callMethod?n.callMethod.apply(n,arguments):n.queue.push(arguments)};if(!f._fbq)f._fbq=n;n.push=n;n.loaded=!0;n.version='2.0';n.queue=[];t=b.createElement(e);t.async=!0;t.src=v;s=b.getElementsByTagName(e)[0];s.parentNode.insertBefore(t,s)}(window,document,'script','https://connect.facebook.net/en_US/fbevents.js');fbq('init','${px}');fbq('track','PageView');` : '');
+        return send(res, 200, js, { 'Content-Type': 'text/javascript; charset=utf-8', 'Cache-Control': 'no-cache' });
+      }
       let rm;
+      if ((rm = p.match(/^\/page\/(privacy|terms|returns|delivery)$/))) return html(() => renderPage(rm[1]));
       if ((rm = p.match(/^\/product\/([a-f0-9p]+)$/))) {
         const prod = store.products.find((x) => x.id === rm[1] && x.visible);
-        return prod ? send(res, 200, renderProduct(prod), { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-cache' }) : send(res, 404, 'Not found', { 'Content-Type': 'text/plain' });
+        return prod ? html(() => renderProduct(prod)) : notFound();
       }
-      if ((rm = p.match(/^\/order\/([a-f0-9]+)$/))) {
+      if ((rm = p.match(/^\/order\/([a-f0-9]+)(\/invoice)?$/))) {
         const o = store.orders.find((x) => x.id === rm[1]);
-        const t = url.searchParams.get('t') || '';
-        const ok = o && t.length === o.token.length && crypto.timingSafeEqual(Buffer.from(t), Buffer.from(o.token));
-        if (ok) await syncCardOrder(o);
-        return ok ? send(res, 200, renderOrder(o), { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' }) : send(res, 404, 'Not found', { 'Content-Type': 'text/plain' });
+        const tk = url.searchParams.get('t') || '';
+        const slip = rm[2] && url.searchParams.get('slip') === '1';
+        const ok = o && ((slip || tk === '') ? isAdmin(req) : tk.length === o.token.length && crypto.timingSafeEqual(Buffer.from(tk), Buffer.from(o.token)));
+        if (!ok) return notFound();
+        if (!rm[2]) { await syncCardOrder(o); return html(() => renderOrder(o), 'no-store'); }
+        return html(() => renderInvoice(o, slip), 'no-store');
       }
       if (p === '/admin') return serveFile(res, PUBLIC, 'admin.html', 'no-store');
       if (p.startsWith('/uploads/')) return serveFile(res, UPLOADS, p.slice(9), 'public, max-age=31536000, immutable');

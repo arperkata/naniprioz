@@ -1,3 +1,4 @@
+window.T = window.T || function (k) { return k; };
 (function () {
   // Always open at the top: stop the browser restoring an old scroll position.
   // A hash link clicked inside the site (e.g. "Shop" from a product page) still jumps to its section.
@@ -115,8 +116,8 @@
         var c = read();
         c[box.dataset.id] = (Number(c[box.dataset.id]) || 0) + 1;
         write(c);
-        add.textContent = 'Added ✓';
-        setTimeout(function () { add.textContent = 'Add to bag'; }, 1400);
+        add.textContent = T('Added') + ' ✓';
+        setTimeout(function () { add.textContent = T('Add to bag'); }, 1400);
       }
       return;
     }
@@ -125,4 +126,84 @@
     var f = e.target.closest('[data-filter]');
     if (f) { cat = f.dataset.filter; sub = ''; apply(); }
   });
+})();
+
+// ---- extras: language, wishlist, gallery, forms, print, analytics consent ----
+(function () {
+  function post(url, body) {
+    return fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
+      .then(function (r) { return r.json().then(function (j) { if (!r.ok) throw new Error(j.error || 'Something went wrong.'); return j; }); });
+  }
+  function formData(f) { var o = {}; new FormData(f).forEach(function (v, k) { o[k] = v; }); return o; }
+
+  var lb = document.getElementById('langbtn');
+  if (lb) lb.addEventListener('click', function () {
+    document.cookie = 'lang=' + lb.dataset.lang + '; path=/; max-age=31536000; SameSite=Lax';
+    location.reload();
+  });
+
+  // wishlist (saved in this browser)
+  function wl() { try { var a = JSON.parse(localStorage.getItem('wish') || '[]'); return Array.isArray(a) ? a : []; } catch (e) { return []; } }
+  function paintWish() {
+    var list = wl(), n = document.getElementById('wln');
+    if (n) { n.textContent = list.length; n.hidden = !list.length; }
+    document.querySelectorAll('[data-wish]').forEach(function (b) {
+      var on = list.indexOf(b.dataset.wish) > -1;
+      b.setAttribute('aria-pressed', on);
+      b.classList.toggle('on', on);
+      var heart = on ? '\u2665' : '\u2661';
+      b.innerHTML = b.classList.contains('wish-b') ? heart + ' ' + T('Save to wishlist') : heart;
+    });
+  }
+  window.Wish = { read: wl, paint: paintWish, toggle: function (id) { var l = wl(), i = l.indexOf(id); if (i > -1) l.splice(i, 1); else l.push(id); localStorage.setItem('wish', JSON.stringify(l)); paintWish(); } };
+  paintWish();
+  document.addEventListener('click', function (e) {
+    var w = e.target.closest('[data-wish]');
+    if (w) { e.preventDefault(); window.Wish.toggle(w.dataset.wish); return; }
+    var th = e.target.closest('.thumb');
+    if (th) {
+      var main = document.getElementById('pmain');
+      if (main) main.src = th.dataset.src;
+      document.querySelectorAll('.thumb').forEach(function (x) { x.classList.toggle('on', x === th); });
+      return;
+    }
+    if (e.target.closest('[data-print]')) { window.print(); return; }
+    var bk = e.target.closest('[data-back]');
+    if (bk && history.length > 1) { e.preventDefault(); history.back(); }
+  });
+
+  function wire(id, url, okMsg, extra) {
+    var f = document.getElementById(id);
+    if (!f) return;
+    var note = f.querySelector('.note'), btn = f.querySelector('button[type=submit]');
+    f.addEventListener('submit', function (e) {
+      e.preventDefault();
+      note.textContent = ''; note.className = 'note'; btn.disabled = true;
+      var body = formData(f); if (extra) extra(body, f);
+      post(url, body).then(function (j) {
+        if (j.redirect) { location.href = j.redirect; return; }
+        note.textContent = T(okMsg); note.classList.add('ok'); f.reset();
+      }).catch(function (err) { note.textContent = err.message; note.classList.add('bad'); }).then(function () { btn.disabled = false; });
+    });
+  }
+  wire('enqform', '/api/enquiry', 'Thank you! We will reply soon.');
+  wire('revform', '/api/review', 'Thank you! Your review will appear once we have checked it.', function (b, f) { b.productId = f.dataset.product; });
+  wire('trackform', '/api/track', '');
+
+  // analytics only after the visitor accepts
+  if (document.body.dataset.analytics) {
+    var box = document.getElementById('consent'), choice = localStorage.getItem('consent');
+    function loadA() { var s = document.createElement('script'); s.src = '/analytics.js'; document.head.appendChild(s); }
+    if (choice === 'yes') loadA();
+    else if (!choice && box) {
+      box.hidden = false;
+      box.addEventListener('click', function (e) {
+        var b = e.target.closest('[data-consent]');
+        if (!b) return;
+        localStorage.setItem('consent', b.dataset.consent);
+        box.hidden = true;
+        if (b.dataset.consent === 'yes') loadA();
+      });
+    }
+  }
 })();

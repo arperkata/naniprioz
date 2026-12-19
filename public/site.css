@@ -220,3 +220,33 @@ h2{font-size:clamp(1.9rem,1.1rem + 2.6vw,3.1rem)}
 @keyframes pop{from{transform:scale(.6);opacity:0}to{transform:none;opacity:1}}
 @keyframes rise{from{transform:translateY(14px);opacity:0}to{transform:none;opacity:1}}
 .radio .paylogo{height:24px;width:auto;margin-left:10px;vertical-align:middle;flex:none}
+
+/* ---- extras: WhatsApp, wishlist, gallery, reviews, forms, invoice, cookies, Arabic ---- */
+.wa{position:fixed;inset-inline-end:16px;bottom:16px;z-index:60;width:54px;height:54px;border-radius:50%;display:flex;align-items:center;justify-content:center;background:#1FA855;color:#fff;box-shadow:0 8px 24px rgba(0,0,0,.3);transition:transform .2s}.wa:hover{transform:scale(1.08)}
+.consent{position:fixed;inset-inline:12px;bottom:12px;z-index:70;max-width:560px;margin-inline:auto;display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:center;background:var(--ink);color:var(--cream);padding:14px 18px;border-radius:16px;box-shadow:0 12px 40px rgba(0,0,0,.4);font-size:.9rem}.consent[hidden]{display:none}
+.btn.sm{min-height:38px;padding:8px 16px;font-size:.75rem}
+.lang{font:500 .78rem/1 'Jost',sans-serif;letter-spacing:.08em;padding:8px 12px;border:1px solid currentColor;border-radius:999px;background:transparent;color:inherit;cursor:pointer}
+.wl{position:relative;display:inline-flex;align-items:center;justify-content:center;width:44px;height:44px;color:inherit}.wl .bag-n{position:absolute;top:2px;inset-inline-end:0}
+.prod{position:relative}.wish{position:absolute;top:10px;inset-inline-end:10px;z-index:2;width:38px;height:38px;border-radius:50%;border:0;background:rgba(255,255,255,.92);color:#8A2B2B;font-size:1.2rem;line-height:1;cursor:pointer;box-shadow:0 2px 8px rgba(0,0,0,.2)}.wish.on{background:#8A2B2B;color:#fff}
+.pbtns{display:flex;flex-wrap:wrap;gap:10px;margin:14px 0}.wish-b{border-color:var(--ink);color:var(--ink)}.wish-b:hover{background:var(--ink);color:var(--cream)}.wish-b.on{background:#8A2B2B;border-color:#8A2B2B;color:#fff}
+.alt-order{font-size:.92rem}.rating{color:var(--accent);margin:4px 0}
+.thumbs{position:absolute;inset-inline:10px;bottom:10px;display:flex;gap:8px;z-index:2}.thumb{width:56px;height:56px;border-radius:10px;border:2px solid #fff;padding:0;overflow:hidden;cursor:pointer;background:#fff;opacity:.85}.thumb.on{border-color:var(--accent);opacity:1}.thumb img{position:static;width:100%;height:100%;object-fit:cover}
+.revs .rev{border-bottom:1px solid rgba(15,27,51,.12);padding:12px 0}.revs .rev span{color:var(--accent);letter-spacing:2px}.revs .rev p{margin:.3em 0 0}
+.revform,.enq{display:grid;gap:12px;max-width:560px;margin-top:24px}.card-box{background:#fff;border:1px solid rgba(15,27,51,.12);border-radius:18px;padding:clamp(18px,3vw,30px)}
+.revform textarea,.enq textarea,.fld select{width:100%;font:inherit;padding:12px 14px;border:1px solid rgba(15,27,51,.25);border-radius:12px;background:#fff}
+.hp{position:absolute!important;inset-inline-start:-9999px;width:1px;height:1px;opacity:0}
+.note{min-height:1.2em;margin:0;font-size:.92rem}.note.ok{color:#1B6B3A}.note.bad{color:#8A2B2B}
+.igband .igrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px}.igrid a{position:relative;aspect-ratio:1;border-radius:14px;overflow:hidden;display:block}.igrid img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;transition:transform .4s}.igrid a:hover img{transform:scale(1.06)}
+.prose{max-width:760px}.prose h2{font-size:1.3rem;margin:1.6em 0 .4em}.prose p,.prose li{line-height:1.7}
+.rel{grid-template-columns:repeat(auto-fill,minmax(min(100%,200px),1fr))}.coupon{margin:14px 0}.coupon .row{display:flex;gap:8px}.coupon input{flex:1;min-width:0}
+.inv-head{display:flex;flex-wrap:wrap;justify-content:space-between;gap:20px}.sum.inv th{text-align:start;border-bottom:1px solid #999;padding:6px 0}.sum th.r{text-align:end}
+.foot .small{font-size:.8rem;opacity:.75;margin:.2em 0}
+[dir=rtl] body{font-family:'Cairo','Jost',sans-serif}[dir=rtl] .serif,[dir=rtl] h1,[dir=rtl] h2,[dir=rtl] h3,[dir=rtl] .wm{font-family:'Cairo','Cormorant Garamond',serif;letter-spacing:0}[dir=rtl] .label,[dir=rtl] .btn,[dir=rtl] .nav a{letter-spacing:0}
+[dir=rtl] .r{text-align:left}
+@media print{.announce,.top,.foot,.wa,.consent,.noprint,.skip{display:none!important}body{background:#fff;color:#000}.invoice{padding:0}}
+.bag-n[hidden]{display:none}
+.fld select,.fld textarea{border:1px solid #CDBF9F;border-radius:12px;background:#fff;padding:12px;font:400 1rem 'Jost',sans-serif;text-transform:none;letter-spacing:0;min-height:46px;color:var(--ink);width:100%}
+.note{text-transform:none;letter-spacing:0}
+.skip{left:auto;inset-inline-start:-9999px}.skip:focus{left:auto;inset-inline-start:8px}
+html,body{overflow-x:clip}
+.btn.wish-b{border-color:var(--ink);color:var(--ink)}.btn.wish-b:hover{background:var(--ink);color:var(--cream)}.btn.wish-b.on{background:#8A2B2B;border-color:#8A2B2B;color:#fff}

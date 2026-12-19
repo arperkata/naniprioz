@@ -35,6 +35,17 @@ Prices, shipping and stock are always recalculated on the server, never trusted 
 
   In Stripe, add a webhook to `https://your-domain.com/api/stripe/webhook` for the `checkout.session.completed` event. Orders turn "paid" when it arrives. Unpaid card orders are cancelled after 1 hour and their stock is released. Set the currency code in Admin > Layout & content (e.g. `usd`, `eur`, `inr`). Test with Stripe test keys first; card payments were not tested against Stripe here.
 
+## Store features (Admin tabs)
+- **Overview**: sales today / 7 / 30 days, open orders, best sellers, low stock.
+- **Orders**: status, courier + tracking number (customer is emailed when you mark shipped), printable **Invoice** and **Packing slip**, CSV export.
+- **Discounts**: percent or fixed codes with minimum order and max uses.
+- **Inbox**: enquiries from the Contact page and "Need a bulk order?" links; customer reviews wait for your approval.
+- **Settings**: VAT rate and TRN (invoices become "Tax invoice"), trade licence, delivery fee per emirate, store pickup, WhatsApp number, low-stock alert level, Google Analytics / Meta Pixel IDs (only loaded after the visitor accepts cookies), optional Arabic texts.
+- **Pages**: privacy, terms, returns and delivery pages. They are starter templates, not legal advice: edit them before launch.
+- **Account**: staff logins (staff can manage products, orders, inbox only) and a backup download. The backup file holds data but not photos: also copy the `uploads` folder.
+- Storefront: Arabic/English switch (right-to-left), wishlist (saved in the visitor's browser), order tracking page, product photo gallery, related products, reviews, sitemap.xml and robots.txt, WhatsApp button.
+- Set the VAT rate to 0 if you are not VAT registered. The Instagram strip on the home page shows your product photos linking to your profile; it is not a live feed.
+
 ## Order emails
 When an order is placed (or a card payment completes), the shop emails you, and optionally the customer.
 1. Set your mail provider's SMTP details before starting the server (Gmail, Outlook, Zoho, SendGrid, etc.):

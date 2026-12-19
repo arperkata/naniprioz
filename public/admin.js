@@ -1,6 +1,6 @@
 (function () {
   var app = document.getElementById('app');
-  var data = null, tab = 'products', msg = null;
+  var data = null, tab = 'overview', msg = null;
 
   // Safe DOM builder: text always goes in as text, never as HTML.
   function h(tag, attrs) {
@@ -43,12 +43,14 @@
   /* ---- login ---- */
   function loginView() {
     var pw = h('input', { type: 'password', id: 'pw', autocomplete: 'current-password' });
+    var un = h('input', { type: 'text', id: 'un', autocomplete: 'username', placeholder: 'Leave empty if you are the owner' });
     var box = h('form', { class: 'login', onsubmit: function (e) {
       e.preventDefault();
-      call('POST', '/api/login', { password: pw.value }).then(load, fail);
+      call('POST', '/api/login', { username: un.value, password: pw.value }).then(load, fail);
     } },
       h('h2', {}, 'Shop admin'),
       msg ? h('div', { class: 'msg err', role: 'alert' }, msg.text) : null,
+      h('label', { for: 'un' }, 'Username (staff only)', un),
       h('label', { for: 'pw' }, 'Password', pw),
       h('button', { class: 'btn pri', type: 'submit' }, 'Sign in'));
     return box;
@@ -85,7 +87,7 @@
     return h('div', { class: 'grid2' }, h('label', { for: id + 'cat' }, 'Category', cat), h('label', { for: id + 'sub' }, 'Subcategory', sub));
   }
   function productCard(p, idx) {
-    var f = { name: p.name, price: p.price, stock: p.stock, categoryId: p.categoryId, subId: p.subId, description: p.description, image: p.image, visible: p.visible };
+    var f = { name: p.name, price: p.price, stock: p.stock, categoryId: p.categoryId, subId: p.subId, description: p.description, image: p.image, images: (p.images || []).slice(), nameAr: p.nameAr || '', descAr: p.descAr || '', visible: p.visible };
     var id = 'p' + idx;
     function field(key, label, tag) {
       var el = h(tag || 'input', { id: id + key, value: f[key], oninput: function () { f[key] = el.value; } });
@@ -97,10 +99,18 @@
       imgBox.replaceChildren(imageField('Product photo', f.image, function (u) { f.image = u; paintImg(); }));
     }
     paintImg();
+    var extra = h('div', {});
+    function paintExtra() {
+      extra.replaceChildren(h('div', { class: 'muted' }, 'More photos (up to 5, shown as a gallery)'),
+        f.images.map(function (u, i) { return imageField('Photo ' + (i + 2), u, function (nu) { if (nu) f.images[i] = nu; else f.images.splice(i, 1); paintExtra(); }); }),
+        f.images.length < 5 ? imageField('Add another photo', '', function (nu) { if (nu) { f.images.push(nu); paintExtra(); } }) : null);
+    }
+    paintExtra();
     return h('div', { class: 'card' },
       h('div', { class: 'grid2' }, field('name', 'Name'), field('price', 'Price (numbers only)'), field('stock', 'Stock (units)'), catPicker(f, id)),
       field('description', 'Description', 'textarea'),
-      imgBox,
+      h('div', { class: 'grid2' }, field('nameAr', 'Name in Arabic (optional)'), field('descAr', 'Description in Arabic (optional)', 'textarea')),
+      imgBox, extra,
       h('div', { class: 'row' },
         h('label', { for: id + 'v', style: 'flex-direction:row;align-items:center;gap:8px' }, vis, 'Show on site'),
         h('span', { style: 'flex:1' }),
@@ -212,27 +222,50 @@
   }
 
   /* ---- orders ---- */
+  function csvCell(v) { v = String(v == null ? '' : v); if (/^[=+\-@\t\r]/.test(v)) v = "'" + v; return '"' + v.replace(/"/g, '""') + '"'; }
+  function exportCsv() {
+    var cur = data.settings.currency;
+    var rows = [['Order', 'Date', 'Status', 'Payment', 'Customer', 'Email', 'Phone', 'Address', 'Items', 'Subtotal', 'Discount', 'Shipping', 'VAT', 'Total', 'Tracking']];
+    data.orders.forEach(function (o) {
+      var c = o.customer;
+      rows.push([o.number, o.created, o.status, o.payment, c.name, c.email, c.phone, [c.address1, c.address2, c.city, c.region, c.country].filter(Boolean).join(', '),
+        o.items.map(function (i) { return i.qty + 'x ' + i.name; }).join('; '), (o.subtotalCents / 100).toFixed(2), ((o.discountCents || 0) / 100).toFixed(2), (o.shippingCents / 100).toFixed(2), ((o.vatCents || 0) / 100).toFixed(2), (o.totalCents / 100).toFixed(2), o.tracking ? (o.tracking.courier + ' ' + o.tracking.number) : '']);
+    });
+    var blob = new Blob(['\ufeff' + rows.map(function (r) { return r.map(csvCell).join(','); }).join('\r\n')], { type: 'text/csv' });
+    var a = h('a', { href: URL.createObjectURL(blob), download: 'orders-' + new Date().toISOString().slice(0, 10) + '.csv' });
+    document.body.appendChild(a); a.click(); a.remove();
+  }
   function ordersView() {
     var cur = data.settings.currency;
     var list = data.orders.slice().reverse();
-    return h('div', {}, h('h2', {}, 'Orders'),
+    return h('div', {}, h('div', { class: 'row', style: 'justify-content:space-between' }, h('h2', {}, 'Orders'), list.length ? h('button', { class: 'btn sm', type: 'button', onclick: exportCsv }, 'Export to spreadsheet (CSV)') : null),
       list.length ? null : h('p', { class: 'muted' }, 'No orders yet.'),
       list.map(function (o) {
         var c = o.customer;
         var sel = h('select', { 'aria-label': 'Status of order ' + o.number, disabled: o.status === 'cancelled' ? 'disabled' : null },
           ['pending', 'paid', 'shipped', 'cancelled'].map(function (st) { return h('option', { value: st }, st); }));
         sel.value = o.status;
+        var tr = o.tracking || {};
+        var cour = h('input', { value: tr.courier || '', placeholder: 'Courier', 'aria-label': 'Courier', style: 'max-width:150px' });
+        var tno = h('input', { value: tr.number || '', placeholder: 'Tracking number', 'aria-label': 'Tracking number', style: 'max-width:190px' });
+        var turl = h('input', { value: tr.url || '', placeholder: 'Tracking link (optional)', 'aria-label': 'Tracking link', style: 'flex:1;min-width:150px' });
         return h('div', { class: 'card' },
           h('div', { class: 'row' }, h('b', {}, o.number), h('span', { class: 'muted' }, new Date(o.created).toLocaleString()),
-            h('span', { class: 'muted' }, o.payment === 'card' ? 'Card' : 'Pay on delivery'), h('span', { style: 'flex:1' }),
+            h('span', { class: 'muted' }, (o.payment === 'card' ? 'Card' : 'Pay on delivery') + (o.method === 'pickup' ? ' \u00b7 Pickup' : '')), h('span', { style: 'flex:1' }),
             h('b', {}, cur + (o.totalCents / 100).toFixed(2)), sel,
             h('button', { class: 'btn pri sm', type: 'button', onclick: function () {
               if (sel.value === 'cancelled' && !confirm('Cancel order ' + o.number + '? Stock will be returned.')) return;
-              call('PUT', '/api/admin/orders/' + o.id, { status: sel.value }).then(load).then(function () { flash('Order ' + o.number + ' updated.'); }, fail);
+              call('PUT', '/api/admin/orders/' + o.id, { status: sel.value, tracking: { courier: cour.value, number: tno.value, url: turl.value } }).then(load).then(function () { flash('Order ' + o.number + ' updated.' + (sel.value === 'shipped' && o.status !== 'shipped' ? ' The customer was emailed.' : '')); }, fail);
             } }, 'Update')),
           h('div', {}, o.items.map(function (i) { return h('div', {}, i.qty + ' \u00d7 ' + i.name + '  (' + cur + (i.cents / 100).toFixed(2) + ')'); })),
+          o.discountCents ? h('div', { class: 'muted' }, 'Discount ' + o.coupon + ': -' + cur + (o.discountCents / 100).toFixed(2)) : null,
+          o.vatCents ? h('div', { class: 'muted' }, 'VAT ' + o.vatRate + '%: ' + cur + (o.vatCents / 100).toFixed(2)) : null,
           h('div', { class: 'muted' }, c.name + ' \u00b7 ' + c.email + (c.phone ? ' \u00b7 ' + c.phone : '')),
-          h('div', { class: 'muted' }, [c.address1, c.address2, c.city, c.region, c.postcode, c.country].filter(Boolean).join(', ')));
+          h('div', { class: 'muted' }, o.method === 'pickup' ? 'Store pickup' : [c.address1, c.address2, c.city, c.region, c.postcode, c.country].filter(Boolean).join(', ')),
+          h('div', { class: 'row' }, cour, tno, turl),
+          h('div', { class: 'row' },
+            h('a', { class: 'btn sm', href: '/order/' + o.id + '/invoice', target: '_blank', rel: 'noopener' }, 'Invoice'),
+            h('a', { class: 'btn sm', href: '/order/' + o.id + '/invoice?slip=1', target: '_blank', rel: 'noopener' }, 'Packing slip')));
       }));
   }
 
@@ -350,24 +383,180 @@
     return root;
   }
 
+  /* ---- overview ---- */
+  function overviewView() {
+    var cur = data.settings.currency, now = Date.now(), day = 86400000;
+    var counted = data.orders.filter(function (o) { return o.status !== 'cancelled' && !(o.payment === 'card' && o.status === 'pending'); });
+    function sum(ms) { var t = 0, n = 0; counted.forEach(function (o) { if (now - Date.parse(o.created) < ms) { t += o.totalCents; n++; } }); return { t: t, n: n }; }
+    var d1 = sum(day), d7 = sum(7 * day), d30 = sum(30 * day);
+    var qty = {};
+    counted.forEach(function (o) { o.items.forEach(function (i) { qty[i.name] = (qty[i.name] || 0) + i.qty; }); });
+    var top = Object.keys(qty).sort(function (x, y) { return qty[y] - qty[x]; }).slice(0, 5);
+    var limit = Number(data.settings.lowStock) || 0;
+    var low = data.products.filter(function (p) { return p.stock <= limit; });
+    var openN = data.orders.filter(function (o) { return o.status === 'pending' || o.status === 'paid'; }).length;
+    var newEnq = (data.enquiries || []).filter(function (e) { return !e.done; }).length;
+    var newRev = (data.reviews || []).filter(function (r) { return !r.approved; }).length;
+    function tile(label, value, sub) { return h('div', { class: 'card', style: 'flex:1;min-width:150px' }, h('div', { class: 'muted' }, label), h('div', { style: 'font-size:1.5rem;font-weight:600' }, value), sub ? h('div', { class: 'muted' }, sub) : null); }
+    function m(c) { return cur + (c / 100).toFixed(2); }
+    return h('div', {}, h('h2', {}, 'Overview'),
+      h('div', { class: 'row', style: 'align-items:stretch' }, tile('Today', m(d1.t), d1.n + ' orders'), tile('Last 7 days', m(d7.t), d7.n + ' orders'), tile('Last 30 days', m(d30.t), d30.n + ' orders')),
+      h('div', { class: 'row', style: 'align-items:stretch' }, tile('Open orders', String(openN), 'to pack or ship'), tile('New enquiries', String(newEnq), 'in Inbox'), tile('Reviews to approve', String(newRev), 'in Inbox')),
+      h('div', { class: 'card' }, h('h3', { style: 'margin:0' }, 'Best sellers'), top.length ? top.map(function (n) { return h('div', {}, qty[n] + ' \u00d7 ' + n); }) : h('div', { class: 'muted' }, 'No sales yet.')),
+      h('div', { class: 'card' }, h('h3', { style: 'margin:0' }, 'Low stock'), low.length ? low.map(function (p) { return h('div', {}, p.name + ': ' + p.stock + ' left'); }) : h('div', { class: 'muted' }, limit ? 'Nothing is running low.' : 'Alerts are off. Set a level in Settings.')),
+      h('p', { class: 'muted' }, 'Sales exclude cancelled orders and card orders that are still unpaid.'));
+  }
+
+  /* ---- discounts ---- */
+  function discountsView() {
+    var list = JSON.parse(JSON.stringify(data.coupons || []));
+    var root = h('div', {});
+    function paint() {
+      root.replaceChildren(h('h2', {}, 'Discount codes'),
+        h('p', { class: 'muted' }, 'Customers type a code in their bag. Percent codes take that % off the items; fixed codes take that amount off. Leave "Max uses" at 0 for unlimited.'),
+        list.length ? null : h('p', { class: 'muted' }, 'No codes yet.'),
+        list.map(function (c, i) {
+          var type = h('select', { 'aria-label': 'Type', onchange: function () { c.type = type.value; } }, h('option', { value: 'percent' }, 'Percent %'), h('option', { value: 'fixed' }, 'Fixed amount'));
+          type.value = c.type;
+          return h('div', { class: 'card' }, h('div', { class: 'row' },
+            h('label', {}, 'Code', h('input', { value: c.code, style: 'text-transform:uppercase', oninput: function (e) { c.code = e.target.value; } })),
+            h('label', {}, 'Type', type),
+            h('label', {}, 'Value', h('input', { value: c.value, oninput: function (e) { c.value = e.target.value; } })),
+            h('label', {}, 'Min. order', h('input', { value: c.minCents ? (c.minCents / 100).toFixed(2) : (c.min || ''), oninput: function (e) { c.min = e.target.value; c.minCents = 0; } })),
+            h('label', {}, 'Max uses', h('input', { value: c.maxUses || 0, oninput: function (e) { c.maxUses = e.target.value; } })),
+            h('label', { style: 'flex-direction:row;align-items:center;gap:6px' }, h('input', { type: 'checkbox', checked: c.active !== false, onchange: function (e) { c.active = e.target.checked; } }), 'Active'),
+            h('span', { class: 'muted' }, 'Used ' + (c.uses || 0) + '\u00d7'),
+            h('button', { class: 'btn del sm', type: 'button', onclick: function () { list.splice(i, 1); paint(); } }, 'Remove')));
+        }),
+        h('div', { class: 'row' }, h('button', { class: 'btn', type: 'button', onclick: function () { list.push({ code: '', type: 'percent', value: 10, active: true, uses: 0 }); paint(); } }, 'Add code'),
+          h('button', { class: 'btn pri', type: 'button', onclick: function () {
+            list.forEach(function (c) { if (c.min === undefined) c.min = c.minCents ? (c.minCents / 100) : ''; });
+            call('PUT', '/api/admin/coupons', { coupons: list }).then(load).then(function () { flash('Discount codes saved.'); }, fail);
+          } }, 'Save codes')));
+    }
+    paint();
+    return root;
+  }
+
+  /* ---- inbox: enquiries and reviews ---- */
+  function inboxView() {
+    var enq = (data.enquiries || []).slice().reverse(), rev = (data.reviews || []).slice().reverse();
+    var pname = function (id) { var p = data.products.filter(function (x) { return x.id === id; })[0]; return p ? p.name : 'a removed product'; };
+    return h('div', {}, h('h2', {}, 'Enquiries'),
+      enq.length ? null : h('p', { class: 'muted' }, 'No enquiries yet. They come from the Contact page and "Need a bulk order?" links.'),
+      enq.map(function (e) {
+        return h('div', { class: 'card' }, h('div', { class: 'row' }, h('b', {}, e.name), h('span', { class: 'muted' }, new Date(e.created).toLocaleString()), e.product ? h('span', { class: 'muted' }, 'About: ' + e.product) : null, h('span', { style: 'flex:1' }),
+          h('button', { class: 'btn sm', type: 'button', onclick: function () { call('PUT', '/api/admin/enquiries/' + e.id, { done: !e.done }).then(load, fail); } }, e.done ? 'Mark as new' : 'Mark as done'),
+          h('button', { class: 'btn del sm', type: 'button', onclick: function () { if (confirm('Delete this enquiry?')) call('DELETE', '/api/admin/enquiries/' + e.id).then(load, fail); } }, 'Delete')),
+          h('div', { style: e.done ? 'opacity:.6' : '' }, e.message),
+          h('div', { class: 'muted' }, [e.email, e.phone].filter(Boolean).join(' \u00b7 ')));
+      }),
+      h('h2', { style: 'margin-top:28px' }, 'Reviews'),
+      rev.length ? null : h('p', { class: 'muted' }, 'No reviews yet. New ones wait here until you approve them.'),
+      rev.map(function (r) {
+        return h('div', { class: 'card' }, h('div', { class: 'row' }, h('b', {}, r.name), h('span', {}, '\u2605'.repeat(r.rating)), h('span', { class: 'muted' }, 'on ' + pname(r.productId)), h('span', { style: 'flex:1' }),
+          h('span', { class: 'muted' }, r.approved ? 'Shown on site' : 'Waiting for approval'),
+          h('button', { class: 'btn sm' + (r.approved ? '' : ' pri'), type: 'button', onclick: function () { call('PUT', '/api/admin/reviews/' + r.id, { approved: !r.approved }).then(load, fail); } }, r.approved ? 'Hide' : 'Approve'),
+          h('button', { class: 'btn del sm', type: 'button', onclick: function () { if (confirm('Delete this review?')) call('DELETE', '/api/admin/reviews/' + r.id).then(load, fail); } }, 'Delete')),
+          h('div', {}, r.text));
+      }));
+  }
+
+  /* ---- store settings ---- */
+  function settingsView() {
+    var s = JSON.parse(JSON.stringify(data.settings));
+    s.ar = s.ar || {};
+    var root = h('div', {});
+    function tf(obj, key, label, tag, hint) {
+      var el = h(tag || 'input', { id: 'st_' + key, value: obj[key] == null ? '' : obj[key], oninput: function () { obj[key] = el.value; } });
+      return h('label', { for: 'st_' + key }, label, el, hint ? h('span', { class: 'muted' }, hint) : null);
+    }
+    function ck(obj, key, label) { return h('label', { style: 'flex-direction:row;align-items:center;gap:8px' }, h('input', { type: 'checkbox', checked: !!obj[key], onchange: function (e) { obj[key] = e.target.checked; } }), label); }
+    function paint() {
+      root.replaceChildren(h('h2', {}, 'Store settings'),
+        h('div', { class: 'card' }, h('h3', { style: 'margin:0' }, 'Business and VAT'),
+          h('div', { class: 'grid2' }, tf(s, 'vatRate', 'VAT rate % (0 = not VAT registered; UAE is 5)'), tf(s, 'vatNumber', 'Tax registration number (TRN)'), tf(s, 'tradeLicense', 'Trade licence number (shown in footer and invoices)')),
+          ck(s, 'vatIncluded', 'Prices already include VAT (untick to add VAT on top at checkout)')),
+        h('div', { class: 'card' }, h('h3', { style: 'margin:0' }, 'Delivery by emirate'),
+          h('p', { class: 'muted' }, 'Leave a fee empty to use the standard shipping fee from Layout & content. "Free over" is per emirate; empty uses the standard value. If you remove all rows, customers type their own region.'),
+          s.shippingZones.map(function (z, i) {
+            return h('div', { class: 'row' },
+              h('input', { value: z.name, 'aria-label': 'Emirate', style: 'flex:2;min-width:120px', oninput: function (e) { z.name = e.target.value; } }),
+              h('input', { value: z.fee, placeholder: 'Fee', 'aria-label': 'Fee', style: 'flex:1;min-width:70px', oninput: function (e) { z.fee = e.target.value; } }),
+              h('input', { value: z.freeOver, placeholder: 'Free over', 'aria-label': 'Free over', style: 'flex:1;min-width:70px', oninput: function (e) { z.freeOver = e.target.value; } }),
+              h('button', { class: 'btn sm', type: 'button', onclick: function () { s.shippingZones.splice(i, 1); paint(); } }, 'Remove'));
+          }),
+          h('div', {}, h('button', { class: 'btn sm', type: 'button', onclick: function () { s.shippingZones.push({ name: '', fee: '', freeOver: '' }); paint(); } }, 'Add emirate or area')),
+          ck(s, 'pickupEnabled', 'Offer "pick up from store" at checkout (no shipping fee)'), tf(s, 'pickupNote', 'Pickup message shown to customers', 'textarea')),
+        h('div', { class: 'card' }, h('h3', { style: 'margin:0' }, 'Contact and marketing'),
+          h('div', { class: 'grid2' }, tf(s, 'whatsapp', 'WhatsApp number with country code, digits only (e.g. 971501234567)'), tf(s, 'lowStock', 'Email me when stock is at or below (0 = off)'),
+            tf(s, 'ga4', 'Google Analytics ID (G-XXXXXXX, optional)'), tf(s, 'metaPixel', 'Meta (Facebook) Pixel ID (optional)')),
+          h('p', { class: 'muted' }, 'Analytics only load after a visitor accepts a cookie notice.')),
+        h('div', { class: 'card' }, h('h3', { style: 'margin:0' }, 'Arabic text (optional)'),
+          h('p', { class: 'muted' }, 'Shown when a visitor switches to Arabic. Empty fields fall back to the English text. Fixed words like "Add to bag" are translated automatically; please have a native speaker check them.'),
+          tf(s.ar, 'announcement', 'Announcement bar'), tf(s.ar, 'heroLabel', 'Hero small label'), tf(s.ar, 'heroTitle', 'Hero headline'), tf(s.ar, 'heroText', 'Hero text', 'textarea'),
+          tf(s.ar, 'storyLabel', 'Story small label'), tf(s.ar, 'storyTitle', 'Story headline'), tf(s.ar, 'storyText', 'Story text', 'textarea'), tf(s.ar, 'address', 'Address', 'textarea'), tf(s.ar, 'hours', 'Opening hours', 'textarea')),
+        h('button', { class: 'btn pri', type: 'button', onclick: function () { call('PUT', '/api/admin/settings', s).then(load).then(function () { flash('Settings saved.'); }, fail); } }, 'Save settings'));
+    }
+    paint();
+    return root;
+  }
+
+  /* ---- policy pages ---- */
+  var PAGE_KEYS = [['privacy', 'Privacy policy'], ['terms', 'Terms & conditions'], ['returns', 'Returns & refunds'], ['delivery', 'Delivery information']];
+  function pagesView() {
+    var pg = JSON.parse(JSON.stringify(data.pagesResolved || {}));
+    return h('div', {}, h('h2', {}, 'Policy pages'),
+      h('div', { class: 'msg err' }, 'These are starter templates, not legal advice. Read and edit them so they match how your shop really works, ideally with a legal adviser, before you launch.'),
+      h('p', { class: 'muted' }, 'Format: a line starting with "# " is a heading, lines starting with "- " make a list, a blank line starts a new paragraph.'),
+      PAGE_KEYS.map(function (k) {
+        var p = pg[k[0]];
+        var title = h('input', { id: 'pt_' + k[0], value: p.title, oninput: function () { p.title = title.value; } });
+        var body = h('textarea', { id: 'pb_' + k[0], rows: '12', value: p.body, oninput: function () { p.body = body.value; } });
+        return h('div', { class: 'card' }, h('label', { for: 'pt_' + k[0] }, 'Page title', title), h('label', { for: 'pb_' + k[0] }, 'Text', body), h('a', { class: 'muted', href: '/page/' + k[0], target: '_blank', rel: 'noopener' }, 'View page'));
+      }),
+      h('button', { class: 'btn pri', type: 'button', onclick: function () { call('PUT', '/api/admin/pages', pg).then(load).then(function () { flash('Pages saved.'); }, fail); } }, 'Save pages'));
+  }
+
   /* ---- account ---- */
   function accountView() {
     var cur = h('input', { type: 'password', id: 'cp', autocomplete: 'current-password' });
     var nxt = h('input', { type: 'password', id: 'np', autocomplete: 'new-password' });
-    return h('form', { class: 'card', style: 'max-width:420px', onsubmit: function (e) {
+    var out = h('div', {}, h('form', { class: 'card', style: 'max-width:420px', onsubmit: function (e) {
       e.preventDefault();
       call('POST', '/api/admin/password', { current: cur.value, next: nxt.value }).then(function () { flash('Password changed.'); }, fail);
-    } }, h('h2', { style: 'margin:0' }, 'Change password'),
+    } }, h('h2', { style: 'margin:0' }, 'Change password' + (data.role === 'staff' ? ' (' + data.user + ')' : '')),
       h('label', { for: 'cp' }, 'Current password', cur),
       h('label', { for: 'np' }, 'New password (10+ characters)', nxt),
-      h('button', { class: 'btn pri', type: 'submit' }, 'Update password'));
+      h('button', { class: 'btn pri', type: 'submit' }, 'Update password')));
+    if (data.role !== 'owner') return out;
+    var sn = h('input', { id: 'sn', autocomplete: 'off', placeholder: 'e.g. priya' }), sp = h('input', { id: 'sp', type: 'password', autocomplete: 'new-password' });
+    out.appendChild(h('div', { class: 'card', style: 'max-width:520px' }, h('h2', { style: 'margin:0' }, 'Team'),
+      h('p', { class: 'muted' }, 'Staff can manage products, orders, enquiries and reviews. They cannot see payments, settings, discount codes or backups.'),
+      (data.staff || []).map(function (n) {
+        return h('div', { class: 'row' }, h('b', { style: 'flex:1' }, n), h('button', { class: 'btn del sm', type: 'button', onclick: function () { if (confirm('Remove ' + n + '?')) call('DELETE', '/api/admin/staff/' + n).then(load).then(function () { flash('Removed.'); }, fail); } }, 'Remove'));
+      }),
+      h('label', { for: 'sn' }, 'New staff username', sn), h('label', { for: 'sp' }, 'Their password (10+ characters)', sp),
+      h('button', { class: 'btn', type: 'button', onclick: function () { call('POST', '/api/admin/staff', { name: sn.value, password: sp.value }).then(load).then(function () { flash('Staff account added. They sign in with their username at /admin.'); }, fail); } }, 'Add staff member')));
+    out.appendChild(h('div', { class: 'card', style: 'max-width:520px' }, h('h2', { style: 'margin:0' }, 'Backup'),
+      h('p', { class: 'muted' }, 'Downloads your products, orders, settings, discounts and enquiries as one file. Uploaded photos are not inside it: copy the "uploads" folder too. Keep backups somewhere safe, they contain customer details.'),
+      h('button', { class: 'btn', type: 'button', onclick: function () {
+        fetch('/api/admin/backup', { credentials: 'same-origin', headers: { 'X-Requested-With': 'admin' } }).then(function (r) { if (!r.ok) throw new Error('Backup failed'); return r.blob(); }).then(function (b) {
+          var l = h('a', { href: URL.createObjectURL(b), download: 'shop-backup-' + new Date().toISOString().slice(0, 10) + '.json' }); document.body.appendChild(l); l.click(); l.remove();
+        }).catch(fail);
+      } }, 'Download backup')));
+    return out;
   }
 
   function render() {
     app.replaceChildren();
     if (!data) { app.appendChild(loginView()); msg = null; return; }
-    var views = { products: productsView, categories: categoriesView, orders: ordersView, payments: paymentsView, layout: layoutView, account: accountView };
-    var names = { products: 'Products', categories: 'Categories', payments: 'Payments', orders: 'Orders (' + data.orders.filter(function (o) { return o.status === 'pending' || o.status === 'paid'; }).length + ' open)', layout: 'Layout & content', account: 'Account' };
+    var views = { overview: overviewView, products: productsView, categories: categoriesView, orders: ordersView, discounts: discountsView, inbox: inboxView, payments: paymentsView, settings: settingsView, pages: pagesView, layout: layoutView, account: accountView };
+    var openOrders = data.orders.filter(function (o) { return o.status === 'pending' || o.status === 'paid'; }).length;
+    var inboxN = (data.enquiries || []).filter(function (e) { return !e.done; }).length + (data.reviews || []).filter(function (r) { return !r.approved; }).length;
+    var names = { overview: 'Overview', products: 'Products', categories: 'Categories', orders: 'Orders (' + openOrders + ' open)', discounts: 'Discounts', inbox: 'Inbox' + (inboxN ? ' (' + inboxN + ')' : ''), payments: 'Payments', settings: 'Settings', pages: 'Pages', layout: 'Layout & content', account: 'Account' };
+    if (data.role === 'staff') ['categories', 'discounts', 'payments', 'settings', 'pages', 'layout'].forEach(function (k) { delete names[k]; });
+    if (!names[tab]) tab = 'overview';
     app.appendChild(h('div', { class: 'bar' }, h('h1', {}, 'Shop admin'), h('a', { href: '/', target: '_blank', rel: 'noopener' }, 'View site'),
       h('button', { class: 'btn sm', type: 'button', onclick: function () { call('POST', '/api/logout').then(function () { data = null; render(); }); } }, 'Sign out')));
     app.appendChild(h('div', { class: 'tabs' }, Object.keys(names).map(function (k) {
