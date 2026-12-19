@@ -18,6 +18,9 @@
     return el;
   }
   var money = function (c) { return info.currency + (c / 100).toFixed(2); };
+  // bulk price ladder: cheaper unit price once the quantity reaches a tier
+  function unit(p, qty) { var c = p.cents; (p.tiers || []).forEach(function (t) { if (qty >= t.min && t.cents < c) c = t.cents; }); return c; }
+  function nextTier(p, qty) { var n = null; (p.tiers || []).forEach(function (t) { if (t.min > qty && t.cents < unit(p, qty) && (!n || t.min < n.min)) n = t; }); return n; }
 
   function lines() {
     var cart = window.Cart.read(), out = [];
@@ -63,7 +66,7 @@
   var totalsBox = null;
   function paintTotals() {
     if (!totalsBox) return;
-    var ls = lines(), sub = ls.reduce(function (t, l) { return t + l.p.cents * l.qty; }, 0);
+    var ls = lines(), sub = ls.reduce(function (t, l) { return t + unit(l.p, l.qty) * l.qty; }, 0);
     var r = q || { subtotal: sub, discount: 0, shipping: info.freeOver && sub >= info.freeOver ? 0 : info.shippingFlat, vat: 0, total: 0, vatRate: 0 };
     var total = q ? r.total : sub + r.shipping;
     var rows = [h('tr', {}, h('td', {}, T('Subtotal')), h('td', { class: 'r' }, money(r.subtotal)))];
@@ -87,12 +90,13 @@
     var items = ls.map(function (l) {
       return h('div', { class: 'cl' },
         l.p.image ? h('img', { src: l.p.image, alt: '' }) : h('div', { class: 'cl-ph' }),
-        h('div', { class: 'cl-main' }, h('strong', {}, (ar && l.p.nameAr) || l.p.name), h('div', { class: 'muted' }, money(l.p.cents))),
+        h('div', { class: 'cl-main' }, h('strong', {}, (ar && l.p.nameAr) || l.p.name), h('div', { class: 'muted' }, money(unit(l.p, l.qty)) + (unit(l.p, l.qty) < l.p.cents ? ' (' + T('save') + ' ' + Math.round((1 - unit(l.p, l.qty) / l.p.cents) * 100) + '%)' : '')),
+          (function () { var nt = nextTier(l.p, l.qty); return nt ? h('div', { class: 'cl-nudge' }, T('Add {n} more to pay {p} each').replace('{n}', nt.min - l.qty).replace('{p}', money(nt.cents))) : null; })()),
         h('div', { class: 'qty' },
           h('button', { type: 'button', 'aria-label': '-  ' + l.p.name, onclick: function () { setQty(l.p.id, l.qty - 1); } }, '−'),
           h('span', { 'aria-live': 'polite' }, String(l.qty)),
           h('button', { type: 'button', 'aria-label': '+  ' + l.p.name, disabled: l.qty >= l.p.stock ? 'disabled' : null, onclick: function () { setQty(l.p.id, l.qty + 1); } }, '+')),
-        h('div', { class: 'cl-sum' }, money(l.p.cents * l.qty)),
+        h('div', { class: 'cl-sum' }, money(unit(l.p, l.qty) * l.qty)),
         h('button', { type: 'button', class: 'link', onclick: function () { setQty(l.p.id, 0); } }, T('Remove')));
     });
 
@@ -131,7 +135,8 @@
     root.appendChild(h('div', { class: 'cartgrid' },
       h('div', {}, items,
         info.hasCoupons ? h('div', { class: 'coupon' }, h('label', { class: 'fld', for: 'cpn' }, T('Discount code'), h('div', { class: 'row' }, cpnIn, h('button', { type: 'button', class: 'btn sm dark', onclick: function () { coupon = cpnIn.value.trim().toUpperCase(); requote(); } }, T('Apply')))), h('span', { id: 'cmsg', class: 'note', role: 'status' }, couponMsg)) : null,
-        h('table', { class: 'sum' }, totalsBox)),
+        h('table', { class: 'sum' }, totalsBox),
+        h('p', { class: 'bulk-link' }, h('a', { class: 'ul', href: '/contact?quote=1&product=' + encodeURIComponent(ls.map(function (l) { return l.qty + ' x ' + l.p.name; }).join(', ').slice(0, 120)) }, T('Ordering a lot? Request a quote')))),
       noPay ? h('p', { class: 'lead' }, 'Online ordering is paused right now. Please message us on Instagram to place your order.') : form));
     paintTotals(); requote();
   }

@@ -291,3 +291,9 @@ html,body{overflow-x:clip}
 @keyframes bagbump{0%{transform:scale(1)}30%{transform:scale(1.28) rotate(-8deg)}60%{transform:scale(.94) rotate(5deg)}100%{transform:scale(1)}}
 .bag-n.pop{animation:badgepop .5s cubic-bezier(.3,1.8,.5,1)}
 @keyframes badgepop{0%{transform:scale(.4)}60%{transform:scale(1.5)}100%{transform:scale(1)}}
+
+/* bulk price ladder */
+.ladder{margin:12px 0;padding:12px 14px;border:1px solid var(--line,#e0d4d2);border-radius:10px;background:rgba(201,162,75,.08);max-width:360px}
+.ladder table{border-collapse:collapse;width:100%;margin-top:6px}.ladder td{padding:4px 0}.ladder td:first-child{color:var(--muted,#6b5a5e);width:5.5em}
+.ladder .save{margin-inline-start:6px;font-size:.8rem;padding:1px 8px;border-radius:999px;background:#e3f3e5;color:#16501f}
+.cl-nudge{font-size:.85rem;color:#16501f}.bulk-link{margin-top:10px;font-size:.92rem}

@@ -137,7 +137,7 @@
     return h('div', { class: 'grid2' }, h('label', { for: id + 'cat' }, 'Category', cat), h('label', { for: id + 'sub' }, 'Subcategory', sub));
   }
   function productCard(p, idx) {
-    var f = { name: p.name, price: p.price, stock: p.stock, categoryId: p.categoryId, subId: p.subId, description: p.description, image: p.image, images: (p.images || []).slice(), nameAr: p.nameAr || '', descAr: p.descAr || '', visible: p.visible };
+    var f = { tiers: (p.tiers || []).map(function (t) { return { min: t.min, price: t.price }; }), name: p.name, price: p.price, stock: p.stock, categoryId: p.categoryId, subId: p.subId, description: p.description, image: p.image, images: (p.images || []).slice(), nameAr: p.nameAr || '', descAr: p.descAr || '', visible: p.visible };
     var id = 'p' + p.id;
     function field(key, label, tag) {
       var el = h(tag || 'input', { id: id + key, value: f[key], oninput: function () { f[key] = el.value; } });
@@ -156,6 +156,18 @@
         f.images.length < 5 ? imageField('Add another photo', '', function (nu) { if (nu) { f.images.push(nu); paintExtra(); } }) : null);
     }
     paintExtra();
+    var tierBox = h('div', {});
+    function paintTiers() {
+      dirty = true;
+      fill(tierBox, h('div', { class: 'muted' }, 'Bulk prices: a lower price each when a shopper buys at least this many. Shown on the product page and applied in the bag automatically.'),
+        f.tiers.map(function (t, i) {
+          return h('div', { class: 'row nowrap tier' }, h('label', {}, 'Buy at least', h('input', { type: 'text', inputmode: 'numeric', value: t.min, oninput: function (e) { t.min = e.target.value; } })),
+            h('label', {}, 'Price each', h('input', { type: 'text', inputmode: 'decimal', value: t.price, oninput: function (e) { t.price = e.target.value; } })),
+            h('button', { class: 'btn sm', type: 'button', 'aria-label': 'Remove bulk price', onclick: function () { f.tiers.splice(i, 1); paintTiers(); } }, 'Remove'));
+        }),
+        f.tiers.length < 5 ? h('div', {}, h('button', { class: 'btn sm', type: 'button', onclick: function () { f.tiers.push({ min: f.tiers.length ? Number(f.tiers[f.tiers.length - 1].min || 0) * 2 || 50 : 25, price: '' }); paintTiers(); } }, 'Add bulk price')) : null);
+    }
+    paintTiers();
     var sum = h('summary', {}, f.image ? h('img', { src: f.image, alt: '' }) : h('span', { class: 'noimg' }),
       h('span', { class: 'ptxt' }, h('b', {}, p.name || 'Untitled'), h('span', { class: 'muted' }, (data.settings.currency || '') + (p.price || 0) + ' \u00b7 ' + p.stock + ' in stock' + (p.visible === false ? ' \u00b7 hidden' : ''))),
       h('span', { class: 'chev', 'aria-hidden': 'true' }, '\u25be'));
@@ -168,7 +180,7 @@
       h('div', { class: 'grid2' }, field('name', 'Name'), field('price', 'Price (numbers only)'), field('stock', 'Stock (units)'), catPicker(f, id)),
       field('description', 'Description', 'textarea'),
       h('div', { class: 'grid2' }, field('nameAr', 'Name in Arabic (optional)'), field('descAr', 'Description in Arabic (optional)', 'textarea')),
-      imgBox, extra,
+      imgBox, extra, tierBox,
       h('div', { class: 'row actions' },
         h('label', { for: id + 'v', style: 'flex-direction:row;align-items:center;gap:8px' }, vis, 'Show on site'),
         h('span', { style: 'flex:1' }),
@@ -708,11 +720,14 @@
     return h('div', {}, h('h2', {}, 'Enquiries'),
       enq.length ? null : h('p', { class: 'muted' }, 'No enquiries yet. They come from the Contact page and "Need a bulk order?" links.'),
       enq.map(function (e) {
-        return h('div', { class: 'card' }, h('div', { class: 'row' }, h('b', {}, e.name), h('span', { class: 'muted' }, new Date(e.created).toLocaleString()), e.product ? h('span', { class: 'muted' }, 'About: ' + e.product) : null, h('span', { style: 'flex:1' }),
+        return h('div', { class: 'card' }, h('div', { class: 'row' }, h('b', {}, e.name), e.quote ? h('span', { class: 'pill paid' }, 'Quote') : null, h('span', { class: 'muted' }, new Date(e.created).toLocaleString()), e.product ? h('span', { class: 'muted' }, 'About: ' + e.product) : null, e.qty ? h('b', {}, 'Qty ' + e.qty) : null, e.date ? h('span', { class: 'muted' }, 'Event ' + e.date) : null, h('span', { style: 'flex:1' }),
           h('button', { class: 'btn sm', type: 'button', onclick: function () { call('PUT', '/api/admin/enquiries/' + e.id, { done: !e.done }).then(load, fail); } }, e.done ? 'Mark as new' : 'Mark as done'),
           h('button', { class: 'btn del sm', type: 'button', onclick: function () { if (confirm('Delete this enquiry?')) call('DELETE', '/api/admin/enquiries/' + e.id).then(load, fail); } }, 'Delete')),
           h('div', { style: e.done ? 'opacity:.6' : '' }, e.message),
-          h('div', { class: 'muted' }, [e.email, e.phone].filter(Boolean).join(' \u00b7 ')));
+          h('div', { class: 'muted' }, [e.email, e.phone].filter(Boolean).join(' \u00b7 ')),
+          h('div', { class: 'row contact' },
+            waNum(e.phone).length >= 8 ? h('a', { class: 'btn sm wa', href: 'https://wa.me/' + waNum(e.phone) + '?text=' + encodeURIComponent('Hello ' + e.name + ', thank you for your ' + (e.quote ? 'quote request' : 'enquiry') + (e.product ? ' about ' + e.product : '') + '.'), target: '_blank', rel: 'noopener' }, 'Reply on WhatsApp') : null,
+            e.email ? h('a', { class: 'btn sm', href: 'mailto:' + e.email + '?subject=' + encodeURIComponent('Your ' + (e.quote ? 'quote request' : 'enquiry')) }, 'Reply by email') : null));
       }),
       h('h2', { style: 'margin-top:28px' }, 'Reviews'),
       rev.length ? null : h('p', { class: 'muted' }, 'No reviews yet. New ones wait here until you approve them.'),

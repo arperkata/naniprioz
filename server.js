@@ -229,6 +229,9 @@ function sniffImage(buf) {
 /* ---------- money ---------- */
 const cents = (v) => { const n = Number(String(v ?? '').replace(',', '.')); return Number.isFinite(n) && n > 0 ? Math.round(n * 100) : 0; };
 const fmt = (c) => (c / 100).toFixed(2);
+// bulk price ladder: tiers [{min, price}] -> cheaper unit price once the quantity reaches `min`
+const tiersOf = (p) => (Array.isArray(p.tiers) ? p.tiers : []).map((t) => ({ min: Math.floor(Number(t.min)), cents: cents(t.price) })).filter((t) => t.min >= 2 && t.cents > 0).sort((a, b) => a.min - b.min);
+const unitCents = (p, qty) => { let c = cents(p.price); for (const t of tiersOf(p)) if (qty >= t.min && t.cents < c) c = t.cents; return c; };
 function findCoupon(code, subtotal) {
   const c = store.coupons.find((x) => x.active && x.code === String(code || '').trim().toUpperCase());
   if (!c) return null;
@@ -310,7 +313,7 @@ const AR = {
   'Tell us about your event and we will help you choose the perfect gifts and decor.': 'أخبرنا عن مناسبتك وسنساعدك في اختيار الهدايا والديكور المثالية.', 'Browse the shop': 'تصفح المتجر', 'Follow us': 'تابعنا',
   'Help': 'المساعدة', 'Privacy policy': 'سياسة الخصوصية', 'Terms & conditions': 'الشروط والأحكام', 'Returns & refunds': 'الإرجاع والاسترداد', 'Delivery information': 'معلومات التوصيل', 'Track your order': 'تتبع طلبك', 'Wishlist': 'المفضلة', 'Contact us': 'اتصل بنا',
   'Back to shop': 'العودة إلى المتجر', 'Reviews': 'التقييمات', 'No reviews yet. Be the first to share one.': 'لا توجد تقييمات بعد. كن أول من يكتب تقييماً.', 'Write a review': 'اكتب تقييماً', 'Your name': 'اسمك', 'Rating': 'التقييم', 'Your review': 'تقييمك', 'Send review': 'إرسال التقييم',
-  'Thank you! Your review will appear once we have checked it.': 'شكراً لك! سيظهر تقييمك بعد مراجعته.', 'Order on WhatsApp': 'اطلب عبر واتساب', 'Need a bulk order? Ask us': 'تحتاج طلباً بالجملة؟ اسألنا', 'You may also like': 'قد يعجبك أيضاً', 'Save to wishlist': 'أضف إلى المفضلة',
+  'Thank you! Your review will appear once we have checked it.': 'شكراً لك! سيظهر تقييمك بعد مراجعته.', 'Order on WhatsApp': 'اطلب عبر واتساب', 'Need a bulk order? Ask us': 'تحتاج طلباً بالجملة؟ اسألنا', 'Buy more, pay less': 'اشترِ أكثر، ادفع أقل', 'Request a quote': 'اطلب عرض سعر', 'each': 'للقطعة', 'save': 'وفّر', 'Quantity needed': 'الكمية المطلوبة', 'Event date (optional)': 'تاريخ المناسبة (اختياري)', 'We will reply with a price and a delivery date.': 'سنرد عليك بالسعر وموعد التسليم.', 'Ordering a lot? Request a quote': 'طلب كبير؟ اطلب عرض سعر', 'Add {n} more to pay {p} each': 'أضف {n} قطعة لتدفع {p} للقطعة', 'You may also like': 'قد يعجبك أيضاً', 'Save to wishlist': 'أضف إلى المفضلة',
   'Your bag': 'حقيبة التسوق', 'Loading…': 'جارٍ التحميل…', 'Your bag is empty.': 'حقيبتك فارغة.', 'Remove': 'إزالة', 'Subtotal': 'المجموع الفرعي', 'Shipping': 'الشحن', 'Free': 'مجاناً', 'Total': 'الإجمالي', 'Discount': 'الخصم', 'VAT': 'ضريبة القيمة المضافة', 'included': 'مشمولة',
   'Delivery details': 'تفاصيل التوصيل', 'Full name': 'الاسم الكامل', 'Email': 'البريد الإلكتروني', 'Phone': 'الهاتف', 'Address': 'العنوان', 'Apartment, suite (optional)': 'الشقة أو الجناح (اختياري)', 'City': 'المدينة', 'Emirate': 'الإمارة', 'Choose your emirate': 'اختر الإمارة', 'Country': 'الدولة',
   'Postcode (optional)': 'الرمز البريدي (اختياري)', 'Delivery': 'توصيل', 'Pick up from store': 'استلام من المتجر', 'Payment': 'الدفع', 'Pay on delivery': 'الدفع عند الاستلام', 'Credit or debit card': 'بطاقة ائتمان أو خصم', 'Place order': 'إتمام الطلب', 'Placing order…': 'جارٍ إتمام الطلب…',
@@ -533,6 +536,13 @@ function renderHome() {
 }
 const buyButton = (p) => (p.stock > 0 && cents(p.price) ? `<button class="btn add">${t('Add to bag')}</button>` : `<button class="btn add" disabled>${t('Sold out')}</button>`);
 const priceStr = (c) => store.settings.currency + fmt(c);
+function ladderHtml(p) {
+  const tr = tiersOf(p), base = cents(p.price);
+  if (!tr.length || !base) return '';
+  const cur = esc(store.settings.currency);
+  const rows = [{ min: 1, cents: base }].concat(tr.filter((x) => x.cents < base)).map((x, i, a) => `<tr><td>${x.min}${i < a.length - 1 ? '&ndash;' + (a[i + 1].min - 1) : '+'}</td><td>${cur}${fmt(x.cents)} ${esc(t('each'))}${x.cents < base ? ` <span class="save">${esc(t('save'))} ${Math.round((1 - x.cents / base) * 100)}%</span>` : ''}</td></tr>`).join('');
+  return `<div class="ladder"><b>${esc(t('Buy more, pay less'))}</b><table>${rows}</table></div>`;
+}
 function renderProduct(p) {
   const s = store.settings;
   const n = catNames(p);
@@ -547,8 +557,8 @@ function renderProduct(p) {
 <div class="pinfo" data-id="${esc(p.id)}" data-stock="${p.stock}"><div class="label">${esc([n.cat, n.sub].filter(Boolean).join(' / '))}</div><h1>${esc(pn(p))}</h1>
 ${revs.length ? `<p class="rating"><span aria-hidden="true">${stars(Math.round(avg))}</span> ${avg.toFixed(1)} (${revs.length})</p>` : ''}
 <p class="price big">${price ? esc(priceStr(price)) : ''}</p>${pd(p) ? `<p class="muted">${nl2br(pd(p))}</p>` : ''}
-${p.stock > 0 && p.stock <= 5 ? `<p class="stock">${esc(t('Only {n} left').replace('{n}', p.stock))}</p>` : ''}<div class="pbtns">${buyButton(p)}<button class="btn ghost wish-b" type="button" data-wish="${esc(p.id)}" aria-pressed="false">&#9825; ${t('Save to wishlist')}</button></div>
-<p class="alt-order">${s.whatsapp ? `<a class="ul" href="${waLink(`Hi, I'd like to order: ${p.name} ${SITE_URL}/product/${p.id}`)}" target="_blank" rel="noopener">${t('Order on WhatsApp')}</a> &middot; ` : ''}<a class="ul" href="/contact?product=${encodeURIComponent(p.name)}">${t('Need a bulk order? Ask us')}</a></p>
+${ladderHtml(p)}${p.stock > 0 && p.stock <= 5 ? `<p class="stock">${esc(t('Only {n} left').replace('{n}', p.stock))}</p>` : ''}<div class="pbtns">${buyButton(p)}<button class="btn ghost wish-b" type="button" data-wish="${esc(p.id)}" aria-pressed="false">&#9825; ${t('Save to wishlist')}</button><a class="btn ghost wish-b" href="/contact?quote=1&product=${encodeURIComponent(p.name)}">${t('Request a quote')}</a></div>
+<p class="alt-order">${s.whatsapp ? `<a class="ul" href="${waLink(`Hi, I'd like to order: ${p.name} ${SITE_URL}/product/${p.id}`)}" target="_blank" rel="noopener">${t('Order on WhatsApp')}</a> ` : ''}${t('Need a bulk order? Ask us')}</p>
 <p><a class="ul" href="/#shop">&larr; ${t('Back to shop')}</a></p></div></section>
 <section class="wrap pad revs"><h2 class="h2">${t('Reviews')}</h2>${revs.length ? revs.map((r) => `<div class="rev"><b>${esc(r.name)}</b> <span aria-label="${r.rating} of 5">${stars(r.rating)}</span><p>${esc(r.text)}</p></div>`).join('') : `<p class="muted">${t('No reviews yet. Be the first to share one.')}</p>`}
 <form class="revform" id="revform" data-product="${esc(p.id)}"><h3>${t('Write a review')}</h3><div class="two"><label class="fld">${t('Your name')}<input name="name" maxlength="60" required></label><label class="fld">${t('Rating')}<select name="rating"><option value="5">5 &#9733;</option><option value="4">4 &#9733;</option><option value="3">3 &#9733;</option><option value="2">2 &#9733;</option><option value="1">1 &#9733;</option></select></label></div><label class="fld">${t('Your review')}<textarea name="text" maxlength="800" rows="3" required></textarea></label><input class="hp" name="website" tabindex="-1" autocomplete="off" aria-hidden="true"><button class="btn dark" type="submit">${t('Send review')}</button><p class="note" role="status"></p></form></section>
@@ -591,11 +601,11 @@ function renderPage(key) {
   const pg = pageOf(key);
   return layout(`<section class="wrap pad prose"><h1 class="h2">${esc(t(pg.title))}</h1>${md(pg.body)}</section>`, t(pg.title), { path: '/page/' + key, desc: String(pg.body).replace(/[#\n]+/g, ' ').slice(0, 200) });
 }
-function renderContact(product) {
+function renderContact(product, quote) {
   const s = store.settings;
   return layout(`<section class="wrap pad split"><div class="visit-info"><div class="label">${t('Get in touch')}</div><h1 class="h2">${t('Contact us')}</h1><p class="muted">${nl2br(tx('address'))}</p><p class="muted">${nl2br(tx('hours'))}</p>${s.email ? `<p><a class="ul" href="mailto:${esc(s.email)}">${esc(s.email)}</a></p>` : ''}${s.whatsapp ? `<p><a class="ul" href="${waLink('')}" target="_blank" rel="noopener">WhatsApp</a></p>` : ''}</div>
-<form class="enq card-box" id="enqform"><h2>${t('Custom orders')}</h2><p class="muted">${t('Ask us about bulk gifting')}</p><div class="two"><label class="fld">${t('Your name')}<input name="name" maxlength="100" required></label><label class="fld">${t('Email')}<input name="email" type="email" maxlength="120"></label></div>
-<label class="fld">${t('Phone')}<input name="phone" type="tel" maxlength="30"></label><input type="hidden" name="product" value="${esc(product || '')}">${product ? `<p class="muted">&#10003; ${esc(product)}</p>` : ''}<label class="fld">${t('Message')}<textarea name="message" rows="4" maxlength="1500" required></textarea></label><input class="hp" name="website" tabindex="-1" autocomplete="off" aria-hidden="true"><button class="btn dark" type="submit">${t('Send message')}</button><p class="note" role="status"></p></form></section>`, t('Contact us'), { path: '/contact' });
+<form class="enq card-box" id="enqform"><h2>${t(quote ? 'Request a quote' : 'Custom orders')}</h2><p class="muted">${t(quote ? 'We will reply with a price and a delivery date.' : 'Ask us about bulk gifting')}</p><div class="two"><label class="fld">${t('Your name')}<input name="name" maxlength="100" required></label><label class="fld">${t('Email')}<input name="email" type="email" maxlength="120"></label></div>
+<label class="fld">${t('Phone')}<input name="phone" type="tel" maxlength="30"></label><input type="hidden" name="product" value="${esc(product || '')}"><input type="hidden" name="quote" value="${quote ? '1' : ''}">${product ? `<p class="muted">&#10003; ${esc(product)}</p>` : ''}${quote ? `<div class="two"><label class="fld">${t('Quantity needed')}<input name="qty" inputmode="numeric" maxlength="8" required></label><label class="fld">${t('Event date (optional)')}<input name="date" type="date"></label></div>` : ''}<label class="fld">${t('Message')}<textarea name="message" rows="4" maxlength="1500" required></textarea></label><input class="hp" name="website" tabindex="-1" autocomplete="off" aria-hidden="true"><button class="btn dark" type="submit">${t('Send message')}</button><p class="note" role="status"></p></form></section>`, t(quote ? 'Request a quote' : 'Contact us'), { path: '/contact' });
 }
 function renderTrack() {
   return layout(`<section class="wrap pad prose"><h1 class="h2">${t('Track your order')}</h1><form class="enq" id="trackform"><label class="fld">${t('Order number')}<input name="number" placeholder="A1001" required></label><label class="fld">${t('Email')}<input name="email" type="email" required></label><button class="btn dark" type="submit">${t('Find my order')}</button><p class="note" role="alert"></p></form></section>`, t('Track your order'), { path: '/track' });
@@ -762,7 +772,7 @@ function buildOrder(body) {
     if (!cents(p.price)) throw Object.assign(new Error(p.name + ' is not available.'), { code: 400 });
     if (qty > p.stock) throw Object.assign(new Error(p.stock > 0 ? 'Only ' + p.stock + ' of ' + p.name + ' left.' : p.name + ' is sold out.'), { code: 409 });
     seen.add(p.id);
-    items.push({ id: p.id, name: p.name, cents: cents(p.price), qty });
+    items.push({ id: p.id, name: p.name, cents: unitCents(p, qty), qty });
   }
   if (!items.length) throw Object.assign(new Error('Your bag is empty.'), { code: 400 });
   const c = body.customer || {};
@@ -974,6 +984,7 @@ function cleanProduct(inp, base) {
     nameAr: str(inp.nameAr, 120).trim(), descAr: str(inp.descAr, 500),
     image: cleanImg(inp.image),
     images: (Array.isArray(inp.images) ? inp.images : []).map(cleanImg).filter(Boolean).slice(0, 5),
+    tiers: (Array.isArray(inp.tiers) ? inp.tiers : []).map((t) => ({ min: Math.floor(Number(t && t.min)), price: cents(t && t.price) ? fmt(cents(t.price)) : '' })).filter((t) => t.min >= 2 && t.min <= 100000 && t.price).filter((t, i, a) => a.findIndex((u) => u.min === t.min) === i).sort((a, b) => a.min - b.min).slice(0, 5),
     lowAlerted: base.lowAlerted,
     visible: inp.visible !== false,
   };
@@ -1010,13 +1021,13 @@ async function api(req, res, url) {
     return json(res, 200, {
       currency: st.currency, shippingFlat: cents(st.shippingFlat), freeOver: cents(st.freeOver), card: cardReady(),
       zones: st.shippingZones.map((z) => z.name), pickup: !!st.pickupEnabled, pickupNote: st.pickupNote, vatRate: Number(st.vatRate) || 0, vatIncluded: st.vatIncluded !== false, hasCoupons: store.coupons.some((c) => c.active), gateway: cardReady() ? GATEWAY : '', cod: COD_ON,
-      products: store.products.filter((x) => x.visible).map((x) => ({ id: x.id, name: x.name, cents: cents(x.price), stock: x.stock, image: x.image, nameAr: x.nameAr || '' })),
+      products: store.products.filter((x) => x.visible).map((x) => ({ id: x.id, name: x.name, cents: cents(x.price), stock: x.stock, image: x.image, nameAr: x.nameAr || '', tiers: tiersOf(x) })),
     });
   }
   if (p === '/api/quote' && m === 'POST') {
     const b = await readJson(req);
     let sub = 0;
-    for (const it of Array.isArray(b.items) ? b.items.slice(0, 50) : []) { const pr = store.products.find((x) => x.id === it.id && x.visible); const q = Math.floor(Number(it.qty)); if (pr && q >= 1) sub += cents(pr.price) * Math.min(q, 100000); }
+    for (const it of Array.isArray(b.items) ? b.items.slice(0, 50) : []) { const pr = store.products.find((x) => x.id === it.id && x.visible); const q = Math.floor(Number(it.qty)); if (pr && q >= 1) sub += unitCents(pr, Math.min(q, 100000)) * Math.min(q, 100000); }
     return json(res, 200, quote(sub, { code: b.coupon, region: b.region, method: b.method }));
   }
   if (p === '/api/checkout' && m === 'POST') {
@@ -1076,13 +1087,13 @@ async function api(req, res, url) {
     if (checkoutLimited(ip)) return json(res, 429, { error: 'Too many requests. Please wait a minute.' });
     const b = await readJson(req);
     if (b.website) return json(res, 200, { ok: true }); // honeypot: bots fill this in
-    const e = { id: crypto.randomBytes(6).toString('hex'), created: new Date().toISOString(), name: str(b.name, 100).trim(), email: str(b.email, 120).trim(), phone: str(b.phone, 30).trim(), message: str(b.message, 1500).trim(), product: str(b.product, 120).trim(), done: false };
+    const e = { id: crypto.randomBytes(6).toString('hex'), created: new Date().toISOString(), name: str(b.name, 100).trim(), email: str(b.email, 120).trim(), phone: str(b.phone, 30).trim(), message: str(b.message, 1500).trim(), product: str(b.product, 120).trim(), qty: str(b.qty, 8).replace(/\D/g, ''), date: /^\d{4}-\d{2}-\d{2}$/.test(String(b.date || '')) ? b.date : '', quote: !!(b.quote || b.qty), done: false };
     if (!e.name || !e.message) return json(res, 400, { error: 'Please enter your name and message.' });
     if (!EMAIL_RE.test(e.email) && e.phone.replace(/\D/g, '').length < 7) return json(res, 400, { error: 'Please give an email or phone number so we can reply.' });
     store.enquiries.push(e);
     if (store.enquiries.length > 500) store.enquiries.shift();
     saveStore();
-    if (EMAIL_RE.test(store.settings.notifyEmail || '')) sendMail({ to: store.settings.notifyEmail, subject: 'New enquiry from ' + e.name, text: `${e.message}\n\nName: ${e.name}\nEmail: ${e.email}\nPhone: ${e.phone}${e.product ? '\nAbout: ' + e.product : ''}\n\nSee it: ${SITE_URL}/admin\n` });
+    if (EMAIL_RE.test(store.settings.notifyEmail || '')) sendMail({ to: store.settings.notifyEmail, subject: (e.quote ? 'Quote request from ' : 'New enquiry from ') + e.name, text: `${e.message}\n\nName: ${e.name}\nEmail: ${e.email}\nPhone: ${e.phone}${e.product ? '\nAbout: ' + e.product : ''}${e.qty ? '\nQuantity: ' + e.qty : ''}${e.date ? '\nEvent date: ' + e.date : ''}\n\nSee it: ${SITE_URL}/admin\n` });
     return json(res, 200, { ok: true });
   }
   if (p === '/api/review' && m === 'POST') {
@@ -1431,7 +1442,7 @@ http
       const notFound = () => send(res, 404, 'Not found', { 'Content-Type': 'text/plain' });
       if (p === '/') return html(renderHome);
       if (p === '/cart') return html(renderCartPage, 'no-store');
-      if (p === '/contact') return html(() => renderContact(str(url.searchParams.get('product'), 120)));
+      if (p === '/contact') return html(() => renderContact(str(url.searchParams.get('product'), 120), url.searchParams.get('quote') === '1'));
       if (p === '/track') return html(renderTrack);
       if (p === '/wishlist') return html(renderWishlist, 'no-store');
       if (p === '/robots.txt') return send(res, 200, `User-agent: *\nDisallow: /admin\nDisallow: /api/\nDisallow: /order/\nDisallow: /cart\nSitemap: ${SITE_URL}/sitemap.xml\n`, { 'Content-Type': 'text/plain' });
