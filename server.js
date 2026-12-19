@@ -506,7 +506,7 @@ ${tx('announcement') ? `<div class="announce">${esc(tx('announcement'))}</div>` 
 </div><div class="wrap foot-bot"><span>&copy; ${new Date().getFullYear()} ${esc(s.name)}</span><a href="/admin">Admin</a></div></footer>
 ${s.whatsapp ? `<a class="wa" href="${waLink(opts.waText || 'Hello ' + s.name + ', I have a question.')}" target="_blank" rel="noopener" aria-label="${t('Chat on WhatsApp')}">${ICON_WA}</a>` : ''}
 ${analytics ? `<div class="consent" id="consent" role="dialog" aria-label="Cookies" hidden><span>${t('We use cookies to understand how the site is used. Accept?')}</span><button type="button" class="btn sm gold" data-consent="yes">${t('Accept')}</button><button type="button" class="btn sm ghost" data-consent="no">${t('Decline')}</button></div>` : ''}
-${ar ? '<script src="/i18n.js"></script>' : ''}<script src="/site.js"></script>${opts.script ? `<script src="${opts.script}"></script>` : ''}</body></html>`;
+${ar ? '<script src="/i18n.js"></script>' : ''}<script src="/site.js"></script><script src="/fx3d.js" defer></script>${opts.script ? `<script src="${opts.script}"></script>` : ''}</body></html>`;
 }
 function renderHome() {
   const s = store.settings;

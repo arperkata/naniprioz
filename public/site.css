@@ -250,3 +250,24 @@ h2{font-size:clamp(1.9rem,1.1rem + 2.6vw,3.1rem)}
 .skip{left:auto;inset-inline-start:-9999px}.skip:focus{left:auto;inset-inline-start:8px}
 html,body{overflow-x:clip}
 .btn.wish-b{border-color:var(--ink);color:var(--ink)}.btn.wish-b:hover{background:var(--ink);color:var(--cream)}.btn.wish-b.on{background:#8A2B2B;border-color:#8A2B2B;color:#fff}
+
+/* ---- 3D depth effects (public/fx3d.js adds the .fx3d class; off for reduced motion) ---- */
+.glare{position:absolute;inset:0;border-radius:inherit;pointer-events:none;opacity:0;transition:opacity .3s;background:radial-gradient(circle at var(--gx,50%) var(--gy,50%),rgba(255,255,255,.35),rgba(255,255,255,0) 55%);z-index:3}
+.tilting>.glare{opacity:1}
+.fx3d .prod,.fx3d .card,.fx3d .cta,.fx3d .pdp-img{transform-style:preserve-3d;will-change:transform}
+.fx3d .prod .tile{transform:translateZ(26px);box-shadow:0 14px 28px rgba(15,27,51,.18)}
+.fx3d .prod .pmeta{transform:translateZ(16px)}
+.fx3d .prod .btn{transform:translateZ(10px)}
+.fx3d .card .serif,.fx3d .card .card-n{transform:translateZ(26px)}
+.fx3d .card{box-shadow:0 10px 24px rgba(15,27,51,.1)}
+.fx3d.js .rv:not(.in){transform:perspective(900px) rotateX(14deg) translateY(30px)}
+.fx3d .hero-in{perspective:1200px}
+.fx3d .hero-img{transform-style:preserve-3d;transform:rotateY(calc(var(--mx,0)*-7deg)) rotateX(calc(var(--my,0)*5deg));translate:0 calc(var(--sy,0)*36px);transition:transform .25s ease-out}
+.fx3d .hero-img img{transform:translateZ(0) scale(1.06)}
+.fx3d .hero-logo{translate:calc(var(--mx,0)*18px) calc(var(--my,0)*12px);animation:float3d 6s ease-in-out infinite;transition:translate .25s ease-out}
+.fx3d .hero-copy .label,.fx3d .hero-copy h1{translate:calc(var(--mx,0)*6px) calc(var(--my,0)*4px)}
+@keyframes float3d{0%,100%{transform:translateY(0) rotateY(-8deg)}50%{transform:translateY(-10px) rotateY(8deg)}}
+.fx3d .logo{perspective:500px}.fx3d .logo-img{transition:transform .9s cubic-bezier(.2,.8,.2,1)}.fx3d .logo:hover .logo-img{transform:rotateY(360deg)}
+.fx3d .splash img{animation:spin3d 1.3s cubic-bezier(.2,.8,.2,1) both}
+@keyframes spin3d{from{transform:perspective(700px) rotateY(-200deg) scale(.5);opacity:0}to{transform:perspective(700px) rotateY(0) scale(1);opacity:1}}
+.fx3d .igrid a{transition:transform .3s}.fx3d .igrid a:hover{transform:perspective(600px) translateZ(20px) rotateX(3deg)}
