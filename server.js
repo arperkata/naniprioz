@@ -96,7 +96,7 @@ if (!store.categories) { // older store: build the tree from the free-text categ
 for (const p of store.products) { p.categoryId = p.categoryId || ''; p.subId = p.subId || ''; }
 store.settings = { ...structuredClone(DEFAULT_STORE.settings), ...store.settings };
 for (const k of ['pages']) store[k] = store[k] || {};
-for (const k of ['coupons', 'enquiries', 'reviews']) store[k] = Array.isArray(store[k]) ? store[k] : [];
+for (const k of ['coupons', 'enquiries', 'reviews', 'trash']) store[k] = Array.isArray(store[k]) ? store[k] : [];
 { const have = new Set(store.settings.sections.map((x) => x.id)); // new home sections appear for existing shops too
   for (const id of SECTION_IDS) if (!have.has(id)) { const at = id === 'instagram' ? store.settings.sections.findIndex((x) => x.id === 'visit') : -1; store.settings.sections.splice(at < 0 ? store.settings.sections.length : at, 0, { id, visible: true }); } }
 for (const p of store.products) { if (typeof p.stock !== 'number') p.stock = 10; p.images = Array.isArray(p.images) ? p.images : []; }
@@ -146,6 +146,23 @@ const sessionOf = (req) => tokenData(cookies(req).sid);
 const isAdmin = (req) => !!sessionOf(req);
 const isOwner = (req) => { const d = sessionOf(req); return !!d && (d.r || 'owner') === 'owner'; };
 const staffStillExists = (d) => d.r !== 'staff' || !!staffByName(d.u);
+
+/* ---- optional two-step login (TOTP, works with Google Authenticator, Authy, 1Password) ---- */
+const B32 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
+function b32enc(buf) { let bits = '', out = ''; for (const b of buf) bits += b.toString(2).padStart(8, '0'); for (let i = 0; i < bits.length; i += 5) out += B32[parseInt(bits.slice(i, i + 5).padEnd(5, '0'), 2)]; return out; }
+function b32dec(str) { let bits = ''; for (const c of String(str).toUpperCase().replace(/[^A-Z2-7]/g, '')) bits += B32.indexOf(c).toString(2).padStart(5, '0'); const out = []; for (let i = 0; i + 8 <= bits.length; i += 8) out.push(parseInt(bits.slice(i, i + 8), 2)); return Buffer.from(out); }
+function totpAt(secret, step) {
+  const c = Buffer.alloc(8); c.writeBigUInt64BE(BigInt(step));
+  const h = crypto.createHmac('sha1', b32dec(secret)).update(c).digest();
+  const o = h[19] & 15;
+  return String(((h[o] & 127) << 24 | h[o + 1] << 16 | h[o + 2] << 8 | h[o + 3]) % 1000000).padStart(6, '0');
+}
+function totpOk(secret, code) {
+  const c = String(code || '').replace(/\s/g, '');
+  if (!/^\d{6}$/.test(c) || !secret) return false;
+  const now = Math.floor(Date.now() / 30000);
+  return [-1, 0, 1].some((d) => crypto.timingSafeEqual(Buffer.from(totpAt(secret, now + d)), Buffer.from(c)));
+}
 
 const fails = new Map(); // ip -> {n, until}
 function tooManyFails(ip) {
@@ -977,6 +994,10 @@ async function api(req, res, url) {
     const uname = String(b.username || '').trim().toLowerCase();
     const staff = uname && uname !== 'owner' ? staffByName(uname) : null;
     const good = typeof b.password === 'string' && (uname && uname !== 'owner' ? !!staff && checkStaffPw(staff, b.password) : checkPassword(b.password));
+    if (good && !staff && auth.totp && auth.totp.on) {
+      if (!b.code) return json(res, 401, { need2fa: true, error: 'Enter the 6-digit code from your authenticator app.' });
+      if (!totpOk(auth.totp.secret, b.code)) { noteFail(ip); return json(res, 401, { need2fa: true, error: 'That code is not right. Try the newest one.' }); }
+    }
     if (good) {
       fails.delete(ip);
       return json(res, 200, { ok: true }, { 'Set-Cookie': `sid=${staff ? makeToken(staff.name, 'staff') : makeToken()}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${SESSION_MS / 1000}${SECURE_COOKIE ? '; Secure' : ''}` });
@@ -1091,10 +1112,10 @@ async function api(req, res, url) {
   if (!sess || !staffStillExists(sess)) return json(res, 401, { error: 'Not signed in.' });
   if (m !== 'GET' && req.headers['x-requested-with'] !== 'admin') return json(res, 403, { error: 'Bad request.' });
   const owner = (sess.r || 'owner') === 'owner';
-  if (!owner && /^\/api\/admin\/(payments|settings|categories|coupons|pages|staff|backup|test-email)/.test(p)) return json(res, 403, { error: 'Only the shop owner can do that.' });
+  if (!owner && /^\/api\/admin\/(payments|settings|categories|coupons|pages|staff|backup|test-email|2fa)/.test(p)) return json(res, 403, { error: 'Only the shop owner can do that.' });
 
   if (p === '/api/logout' && m === 'POST') return json(res, 200, { ok: true }, { 'Set-Cookie': 'sid=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0' });
-  if (p === '/api/admin/data' && m === 'GET') return json(res, 200, { ...store, emailReady: emailReady(), pagesResolved: Object.fromEntries(Object.keys(PAGE_DEFAULTS).map((k) => [k, pageOf(k)])), role: owner ? 'owner' : 'staff', user: sess.u || 'owner', staff: owner ? auth.users.map((u) => u.name) : [] });
+  if (p === '/api/admin/data' && m === 'GET') return json(res, 200, { ...store, emailReady: emailReady(), pagesResolved: Object.fromEntries(Object.keys(PAGE_DEFAULTS).map((k) => [k, pageOf(k)])), role: owner ? 'owner' : 'staff', user: sess.u || 'owner', twoFactor: !!(auth.totp && auth.totp.on), staff: owner ? auth.users.map((u) => u.name) : [] });
   if (p === '/api/admin/backup' && m === 'GET') {
     const body = JSON.stringify({ exportedAt: new Date().toISOString(), store }, null, 2);
     return send(res, 200, body, { 'Content-Type': 'application/json', 'Content-Disposition': `attachment; filename="shop-backup-${new Date().toISOString().slice(0, 10)}.json"`, 'Cache-Control': 'no-store' });
@@ -1275,7 +1296,71 @@ async function api(req, res, url) {
       saveStore();
       return json(res, 200, store.products[i]);
     }
-    if (m === 'DELETE') { store.products.splice(i, 1); saveStore(); return json(res, 200, { ok: true }); }
+    if (m === 'DELETE') { store.trash.unshift({ ...store.products[i], deletedAt: new Date().toISOString() }); store.trash = store.trash.slice(0, 30); store.products.splice(i, 1); saveStore(); return json(res, 200, { ok: true }); }
+  }
+  if (p === '/api/admin/pulse' && m === 'GET') {
+    const last = store.orders[store.orders.length - 1];
+    return json(res, 200, { orders: store.orders.length, open: store.orders.filter((o) => o.status === 'pending' || o.status === 'paid').length, enquiries: store.enquiries.filter((e) => !e.done).length, reviews: store.reviews.filter((r) => !r.approved).length, last: last ? last.number : '' });
+  }
+  if (p === '/api/admin/reorder' && m === 'POST') { // {ids:[...]} new product order
+    const b = await readJson(req);
+    const ids = Array.isArray(b.ids) ? b.ids : [];
+    const by = new Map(store.products.map((x) => [x.id, x]));
+    const next = [];
+    for (const id of ids) if (by.has(id)) { next.push(by.get(id)); by.delete(id); }
+    store.products = next.concat([...by.values()]);
+    saveStore();
+    return json(res, 200, { ok: true });
+  }
+  if (p === '/api/admin/bulk' && m === 'POST') { // {ids, action: show|hide|delete|percent|category, value}
+    const b = await readJson(req);
+    const ids = new Set(Array.isArray(b.ids) ? b.ids : []);
+    const hit = store.products.filter((x) => ids.has(x.id));
+    if (!hit.length) return json(res, 400, { error: 'Pick at least one product.' });
+    if (b.action === 'show' || b.action === 'hide') hit.forEach((x) => { x.visible = b.action === 'show'; });
+    else if (b.action === 'percent') {
+      const pct = Number(b.value);
+      if (!isFinite(pct) || pct < -90 || pct > 500) return json(res, 400, { error: 'Percent must be between -90 and 500.' });
+      hit.forEach((x) => { const c = cents(x.price); if (c) x.price = fmt(Math.max(1, Math.round(c * (1 + pct / 100)))); });
+    } else if (b.action === 'category') {
+      const cat = catById(b.value);
+      hit.forEach((x) => { x.categoryId = cat ? cat.id : ''; x.subId = ''; });
+    } else if (b.action === 'delete') {
+      store.trash.unshift(...hit.map((x) => ({ ...x, deletedAt: new Date().toISOString() })));
+      store.trash = store.trash.slice(0, 30);
+      store.products = store.products.filter((x) => !ids.has(x.id));
+    } else return json(res, 400, { error: 'Unknown action.' });
+    saveStore();
+    return json(res, 200, { products: store.products, trash: store.trash });
+  }
+  if (p === '/api/admin/restore' && m === 'POST') {
+    const b = await readJson(req);
+    const i = store.trash.findIndex((x) => x.id === b.id);
+    if (i < 0) return json(res, 404, { error: 'Not found in recently deleted.' });
+    const [prod] = store.trash.splice(i, 1);
+    delete prod.deletedAt;
+    store.products.push(prod);
+    saveStore();
+    return json(res, 200, { ok: true });
+  }
+  if (p === '/api/admin/2fa/setup' && m === 'POST') {
+    auth.totp = { secret: b32enc(crypto.randomBytes(20)), on: false };
+    writeJson(AUTH_FILE, auth);
+    return json(res, 200, { secret: auth.totp.secret, uri: 'otpauth://totp/' + encodeURIComponent(store.settings.name || 'Shop') + ':admin?secret=' + auth.totp.secret + '&issuer=' + encodeURIComponent(store.settings.name || 'Shop') });
+  }
+  if (p === '/api/admin/2fa/enable' && m === 'POST') {
+    const b = await readJson(req);
+    if (!auth.totp || !totpOk(auth.totp.secret, b.code)) return json(res, 400, { error: 'That code is not right. Check the app and try again.' });
+    auth.totp.on = true;
+    writeJson(AUTH_FILE, auth);
+    return json(res, 200, { ok: true });
+  }
+  if (p === '/api/admin/2fa/disable' && m === 'POST') {
+    const b = await readJson(req);
+    if (!checkPassword(b.password || '') || !auth.totp || !totpOk(auth.totp.secret, b.code)) return json(res, 400, { error: 'Password or code is wrong.' });
+    delete auth.totp;
+    writeJson(AUTH_FILE, auth);
+    return json(res, 200, { ok: true });
   }
   if (p === '/api/admin/move' && m === 'POST') { // reorder products: {id, dir:-1|1}
     const b = await readJson(req);
@@ -1327,7 +1412,7 @@ async function api(req, res, url) {
 }
 
 /* ---------- static + routing ---------- */
-const TYPES = { '.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.png': 'image/png', '.jpg': 'image/jpeg', '.webp': 'image/webp', '.gif': 'image/gif', '.svg': 'image/svg+xml', '.ico': 'image/x-icon' };
+const TYPES = { '.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.png': 'image/png', '.jpg': 'image/jpeg', '.webp': 'image/webp', '.gif': 'image/gif', '.svg': 'image/svg+xml', '.webmanifest': 'application/manifest+json', '.ico': 'image/x-icon' };
 function serveFile(res, dir, rel, cache) {
   const file = path.join(dir, rel);
   if (!file.startsWith(dir + path.sep) || !fs.existsSync(file) || !fs.statSync(file).isFile()) return send(res, 404, 'Not found', { 'Content-Type': 'text/plain' });

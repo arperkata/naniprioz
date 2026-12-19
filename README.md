@@ -46,6 +46,16 @@ Prices, shipping and stock are always recalculated on the server, never trusted 
 - Storefront: Arabic/English switch (right-to-left), wishlist (saved in the visitor's browser), order tracking page, product photo gallery, related products, reviews, sitemap.xml and robots.txt, WhatsApp button.
 - Set the VAT rate to 0 if you are not VAT registered. The Instagram strip on the home page shows your product photos linking to your profile; it is not a live feed.
 
+## Admin on phones and tablets
+- Works at any width: swipe the tab bar, tap a product card to open it, Save bars stay at the bottom, and messages float so a failed save never wipes what you typed. The admin warns before you leave a tab with unsaved changes.
+- **Products:** search, filter (low stock, sold out, hidden, no photo, category), quick price and stock edit on each card, "Select several" for bulk show/hide/price %/category/delete, drag the handle to reorder, and a "Recently deleted" list (last 30) to restore from.
+- **Photos:** "Take photo" opens the camera on phones; big photos are shrunk to 1600px before upload.
+- **Orders:** filter by Open/Shipped/Cancelled/All, search, WhatsApp/Call/Email buttons (a number starting with 0 is treated as UAE, +971), Mark shipped, Share details, packing slip.
+- **Overview:** sales chart (7/14/30 days), best sellers, and a "Get your shop ready" checklist.
+- **Alerts:** turn on in Overview. While the admin page is open you get a browser notification and a count in the tab title (checked every 45 seconds). It is not a push service, so it does not wake a closed page.
+- **Install:** Account > Install on your phone (PWA, opens full screen).
+- **Two-step login (owner):** Account > Two-step login. Works with Google Authenticator, Authy, 1Password. If you lose the phone, delete the `totp` entry in `data/auth.json` and restart.
+
 ## Order emails
 When an order is placed (or a card payment completes), the shop emails you, and optionally the customer.
 1. Set your mail provider's SMTP details before starting the server (Gmail, Outlook, Zoho, SendGrid, etc.):
