@@ -257,8 +257,8 @@ html,body{overflow-x:clip}
 .hero.centered .logo-stage{display:block;width:max-content;margin-inline:auto}
 .logo-stage .hero-logo{margin-bottom:0;display:block;box-shadow:none;animation:none;border-radius:50%}
 .coin-tilt{position:relative;transform-style:preserve-3d;transform:rotateX(var(--tx,0deg)) rotateY(var(--ty,0deg));transition:transform .25s ease-out}
-.coin-spin{position:relative;transform-style:preserve-3d;animation:cointurn 9s linear infinite}
-@keyframes cointurn{0%{transform:rotateX(6deg) rotateY(0)}50%{transform:rotateX(-6deg) rotateY(180deg)}100%{transform:rotateX(6deg) rotateY(360deg)}}
+.coin-spin{position:relative;transform-style:preserve-3d;animation:coinsway 5.5s ease-in-out infinite alternate}
+@keyframes coinsway{from{transform:rotateX(3deg) rotateY(-16deg)}to{transform:rotateX(-3deg) rotateY(16deg)}}
 .cface{backface-visibility:hidden;-webkit-backface-visibility:hidden}
 .cface.back{position:absolute;inset:0;transform:rotateY(180deg) translateZ(8px)}
 .rim{position:absolute;inset:0;border-radius:50%;background:linear-gradient(135deg,#FFE9A8,#C99A3A 55%,#8B6420)}

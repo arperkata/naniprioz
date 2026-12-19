@@ -72,7 +72,8 @@ Not included yet: customer accounts, tax calculation, discount codes, a database
 
 Env vars: `PORT`, `ADMIN_PASSWORD`, `COOKIE_SECURE`, `DATA_DIR`, `UPLOADS_DIR`, `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE`, `SMTP_USER`, `SMTP_PASS`, `SMTP_FROM`, `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`, `SITE_URL`.
 
-- **Gold bloom** (`public/bloom.js`, last section of `public/site.css`): the logo beside the hero picture turns like a 3D gold coin and leans toward the mouse, with a glow and stars and coins blooming around it. A softer version of the same stars, coins and glows floats over every page. Both switch off for visitors who prefer reduced motion. This is the only 3D effect on the site.
+- **Gold bloom** (`public/bloom.js`, last section of `public/site.css`): the logo beside the hero picture sways gently left and right like a 3D gold coin (it never turns away from the viewer) and leans toward the mouse, with a glow and stars and coins blooming around it. A softer version of the same stars, coins and glows floats over every page. Both switch off for visitors who prefer reduced motion. This is the only 3D effect on the site.
+
 
 
 
