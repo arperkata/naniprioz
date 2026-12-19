@@ -1,0 +1,62 @@
+# naniprioz online store
+
+No dependencies. Needs Node 18+.
+
+    npm start
+
+- Shop: http://localhost:3000
+- Admin: http://localhost:3000/admin
+
+On the first run the terminal prints a one-time admin password (or set `ADMIN_PASSWORD` before the first run). Change it in Admin > Account.
+
+## Shopping flow
+Browse and filter, product pages, bag with quantities, checkout (delivery details), order confirmation page.
+Prices, shipping and stock are always recalculated on the server, never trusted from the browser.
+
+## Admin
+- Categories: add, rename and remove categories and subcategories. They show up on the shop automatically (tabs, sub-filters, collection cards). Removing one never breaks products; they become uncategorized.
+- Products: add, edit, delete, hide, reorder, price, stock, photos, category and subcategory.
+- Orders: see customer and items, mark paid / shipped / cancelled (cancelling returns stock).
+- Layout & content: section order and visibility, hero layout, accent color, images, text, shipping fee, free-shipping threshold.
+- Account: change password.
+
+## Payments
+- Default: **pay on delivery** (works with no setup).
+- **Easiest: Admin > Payments tab.** Tick/untick Pay on delivery and Card, paste your Stripe secret key (start with a `sk_test_` key), optional webhook secret and your website address, then Save and press "Test connection". Keys are stored in `data/payments.json` (never shown again, only a masked hint). Card payment is confirmed when the customer returns to the order page even without a webhook; the webhook is a recommended backup. Live keys need an https website address. Set the currency code in Admin > Layout & content (for UAE: `aed`).
+- **Telr (UAE)**: in Admin > Payments enter your Telr Store ID and Remote API authentication key (Telr portal > Integrations). Keep Test mode ticked until a test card works. Customers are sent to Telr's hosted page and the order is confirmed when they return. If both Stripe and Telr are set, pick one under "Card gateway to use". Env vars: `TELR_STORE_ID`, `TELR_AUTH_KEY`. Not tested with real Telr credentials.
+- **Razorpay**: in Admin > Payments enter the Key ID (`rzp_test_...`) and Key Secret. Customers pay through a Razorpay payment link and the order is confirmed when they return. Razorpay settles in INR, so taking AED needs international payments enabled on your Razorpay account. Env vars: `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET`. Not tested with real Razorpay keys.
+- **PhonePe**: in Admin > Payments enter the Client ID, Client Secret and Client Version from the PhonePe Business dashboard. Keep Test mode ticked to use the sandbox. PhonePe works in INR for Indian businesses. Env vars: `PHONEPE_CLIENT_ID`, `PHONEPE_CLIENT_SECRET`. Not tested with real PhonePe credentials (written from its documented Standard Checkout API).
+- **Checkout logos**: the bag page shows the active gateway's badge from `public/img/pay/<gateway>.svg`. The files there are plain text badges, not official logos; replace them with the official logo files (same names) from each provider's brand kit.
+- **Or via environment variables** (these override the Payments tab):
+
+      STRIPE_SECRET_KEY=sk_live_...
+      STRIPE_WEBHOOK_SECRET=whsec_...
+      SITE_URL=https://your-domain.com
+
+  In Stripe, add a webhook to `https://your-domain.com/api/stripe/webhook` for the `checkout.session.completed` event. Orders turn "paid" when it arrives. Unpaid card orders are cancelled after 1 hour and their stock is released. Set the currency code in Admin > Layout & content (e.g. `usd`, `eur`, `inr`). Test with Stripe test keys first; card payments were not tested against Stripe here.
+
+## Order emails
+When an order is placed (or a card payment completes), the shop emails you, and optionally the customer.
+1. Set your mail provider's SMTP details before starting the server (Gmail, Outlook, Zoho, SendGrid, etc.):
+
+       SMTP_HOST=smtp.example.com
+       SMTP_PORT=587            # 465 with SMTP_SECURE=1
+       SMTP_USER=you@example.com
+       SMTP_PASS=your-app-password
+       SMTP_FROM="Your Shop <you@example.com>"
+
+   Port 587 uses STARTTLS automatically. For Gmail use an App Password.
+2. In Admin > Layout & content > Order emails, enter the address for alerts and click "Save and send test email".
+
+If email is not configured or fails, orders still go through; the reason is printed in the server log.
+
+## Security notes
+- Passwords are scrypt-hashed; sessions are signed HttpOnly SameSite=Strict cookies (8 h); 5 failed logins per IP locks login for 15 min.
+- Uploads are checked by file signature (PNG/JPG/WEBP/GIF, 5 MB max) and stored under random names.
+- Order pages need the secret link token; customer data is only visible to the admin.
+- Over HTTPS set `COOKIE_SECURE=1` and put it behind Caddy or nginx.
+- Back up `data/` and `uploads/`. Keep `data/auth.json` private; do not commit it.
+
+Not included yet: customer accounts, tax calculation, discount codes, a database for large catalogs.
+
+Env vars: `PORT`, `ADMIN_PASSWORD`, `COOKIE_SECURE`, `DATA_DIR`, `UPLOADS_DIR`, `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE`, `SMTP_USER`, `SMTP_PASS`, `SMTP_FROM`, `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`, `SITE_URL`.
