@@ -314,3 +314,10 @@ html,body{overflow-x:clip}
 .badge.trend{background:var(--accent);color:#fff}
 .from{font-size:.8rem;color:#16501f}
 .wa-alt{margin-top:12px;text-align:center}.wa-order{border-color:#128c4a;color:#128c4a}.wa-order:hover{background:#128c4a;color:#fff}
+
+/* back and home buttons on inner pages */
+.pagebar{background:var(--sand,#f3efe8);border-bottom:1px solid var(--line,#e0d4d2)}
+.pagebar .wrap{display:flex;gap:10px;padding-block:8px}
+.pb-btn{display:inline-flex;align-items:center;gap:6px;min-height:40px;padding:6px 16px;border:1px solid var(--line,#cdbebc);border-radius:999px;background:#fff;color:var(--ink);text-decoration:none;font-size:.9rem;font-weight:500}
+.pb-btn:hover,.pb-btn:focus-visible{border-color:var(--accent);background:rgba(184,137,45,.1)}
+@media print{.pagebar{display:none}}
