@@ -1,0 +1,23 @@
+# Caddy gets and renews the HTTPS certificate by itself.
+# setup.sh replaces DOMAIN_HERE with your real domain.
+DOMAIN_HERE {
+	encode zstd gzip
+	reverse_proxy 127.0.0.1:3000
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		-Server
+	}
+	# photos never change once uploaded
+	@uploads path /uploads/*
+	header @uploads Cache-Control "public, max-age=31536000, immutable"
+	log {
+		output file /var/log/caddy/naniprioz.log {
+			roll_size 10mb
+			roll_keep 5
+		}
+	}
+}
+
+www.DOMAIN_HERE {
+	redir https://DOMAIN_HERE{uri} permanent
+}

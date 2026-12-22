@@ -87,3 +87,7 @@ Env vars: `PORT`, `ADMIN_PASSWORD`, `COOKIE_SECURE`, `DATA_DIR`, `UPLOADS_DIR`, 
 
 
 
+
+## Going live
+See [deploy/DEPLOY.md](deploy/DEPLOY.md): Ubuntu VPS (Hetzner, Hostinger VPS, DigitalOcean) with Caddy, automatic HTTPS, daily backups and one-command updates.
+

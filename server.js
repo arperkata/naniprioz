@@ -13,6 +13,8 @@ const UPLOADS = process.env.UPLOADS_DIR || path.join(ROOT, 'uploads');
 const PUBLIC = path.join(ROOT, 'public');
 const PORT = Number(process.env.PORT) || 3000;
 const SECURE_COOKIE = process.env.COOKIE_SECURE === '1'; // set when served over https
+const HOST = process.env.HOST || ''; // set HOST=127.0.0.1 behind a reverse proxy so only the proxy can reach the app
+const TRUST_CF = process.env.TRUST_CLOUDFLARE === '1'; // read the visitor IP from Cloudflare when it is in front
 const SESSION_MS = 8 * 60 * 60 * 1000;
 const MAX_UPLOAD = 5 * 1024 * 1024;
 
@@ -991,7 +993,11 @@ function cleanProduct(inp, base) {
 }
 
 async function api(req, res, url) {
-  const ip = req.socket.remoteAddress || '?';
+  const peer = req.socket.remoteAddress || '?';
+  // Behind Caddy every request comes from 127.0.0.1, so use the forwarded address for login and checkout limits.
+  const ip = /^(::1|127\.0\.0\.1|::ffff:127\.0\.0\.1)$/.test(peer)
+    ? String((TRUST_CF && req.headers['cf-connecting-ip']) || String(req.headers['x-forwarded-for'] || '').split(',')[0].trim() || peer).slice(0, 64)
+    : peer;
   const p = url.pathname;
   const m = req.method;
 
@@ -1480,4 +1486,4 @@ http
       if (!e.code) console.error(e);
     }
   })
-  .listen(PORT, () => console.log(`Boutique running:  http://localhost:${PORT}   admin: http://localhost:${PORT}/admin`));
+  .listen(PORT, HOST || undefined, () => console.log(`Boutique running:  http://localhost:${PORT}   admin: http://localhost:${PORT}/admin`));

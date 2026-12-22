@@ -1,0 +1,21 @@
+[Unit]
+Description=naniprioz shop
+After=network.target
+
+[Service]
+User=naniprioz
+Group=naniprioz
+WorkingDirectory=/opt/naniprioz
+EnvironmentFile=/etc/naniprioz.env
+ExecStart=/usr/bin/node server.js
+Restart=always
+RestartSec=3
+# lock the app down: it can only write to its own data folder
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+ReadWritePaths=/var/lib/naniprioz
+
+[Install]
+WantedBy=multi-user.target
