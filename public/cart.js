@@ -105,6 +105,12 @@
     if (info.card) payOpts.unshift(h('label', { class: 'radio' }, h('input', { type: 'radio', name: 'pay', value: 'card', checked: payment === 'card' ? 'checked' : null, onchange: function () { payment = 'card'; } }), T('Credit or debit card'), info.gateway ? h('img', { class: 'paylogo', src: '/img/pay/' + info.gateway + '.svg', alt: info.gateway, height: '24', onerror: function () { this.remove(); } }) : null));
 
     var noPay = !info.card && !info.cod;
+    function bagText() {
+      var tot = 0;
+      var lines = ls.map(function (l) { var u = unit(l.p, l.qty); tot += u * l.qty; return l.qty + ' x ' + l.p.name + ' (' + money(u) + ' each) = ' + money(u * l.qty); });
+      return { text: lines.join('\n') + '\nSubtotal: ' + money(tot), total: tot };
+    }
+    function waUrl(text) { return 'https://wa.me/' + info.whatsapp + '?text=' + encodeURIComponent(text); }
     var btn = h('button', { class: 'btn dark wide', type: 'submit' }, T('Place order'));
     var err = h('div', { class: 'err', role: 'alert' }, error);
     var form = h('form', { class: 'checkout', onsubmit: function (e) {
@@ -128,7 +134,16 @@
         field('address1', T('Address'), { req: 1, ac: 'address-line1' }), field('address2', T('Apartment, suite (optional)'), { ac: 'address-line2' }),
         h('div', { class: 'two' }, field('city', T('City'), { req: 1, ac: 'address-level2' }), info.zones.length ? zoneField() : field('region', 'State / region', { ac: 'address-level1' })),
         h('div', { class: 'two' }, field('postcode', T('Postcode (optional)'), { ac: 'postal-code' }), field('country', T('Country'), { req: 1, ac: 'country-name' }))],
-      h('h2', {}, 'Payment'), h('div', { class: 'pays' }, payOpts), err, btn);
+      h('h2', {}, 'Payment'), h('div', { class: 'pays' }, payOpts), err, btn,
+      info.whatsapp ? h('div', { class: 'wa-alt' },
+        h('button', { type: 'button', class: 'btn ghost wide wa-order', onclick: function () {
+          err.textContent = '';
+          if (!customer.name || String(customer.phone || '').replace(/\D/g, '').length < 7) { err.textContent = T('Enter your name and phone first.'); return; }
+          var b = bagText(), msg = 'Hello ' + (info.shop || '') + ', I would like to order:\n' + b.text + '\n\nName: ' + customer.name + '\nPhone: ' + customer.phone + (customer.email ? '\nEmail: ' + customer.email : '') + (method === 'pickup' ? '\nStore pickup' : (customer.region ? '\nEmirate: ' + customer.region : '')) + (coupon ? '\nDiscount code: ' + coupon : '');
+          fetch('/api/enquiry', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: customer.name, email: customer.email || '', phone: customer.phone, message: msg, product: 'WhatsApp order', channel: 'whatsapp' }) })
+            .catch(function () {}).then(function () { window.location.href = waUrl(msg); });
+        } }, T('Order on WhatsApp instead')),
+        h('p', { class: 'muted' }, T('We confirm price, stock and delivery on WhatsApp. No online payment.'))) : null);
 
     totalsBox = h('tbody', {});
     var cpnIn = h('input', { id: 'cpn', value: coupon, autocomplete: 'off', maxlength: '24' });
@@ -137,7 +152,7 @@
         info.hasCoupons ? h('div', { class: 'coupon' }, h('label', { class: 'fld', for: 'cpn' }, T('Discount code'), h('div', { class: 'row' }, cpnIn, h('button', { type: 'button', class: 'btn sm dark', onclick: function () { coupon = cpnIn.value.trim().toUpperCase(); requote(); } }, T('Apply')))), h('span', { id: 'cmsg', class: 'note', role: 'status' }, couponMsg)) : null,
         h('table', { class: 'sum' }, totalsBox),
         h('p', { class: 'bulk-link' }, h('a', { class: 'ul', href: '/contact?quote=1&product=' + encodeURIComponent(ls.map(function (l) { return l.qty + ' x ' + l.p.name; }).join(', ').slice(0, 120)) }, T('Ordering a lot? Request a quote')))),
-      noPay ? h('p', { class: 'lead' }, 'Online ordering is paused right now. Please message us on Instagram to place your order.') : form));
+      noPay ? h('div', {}, h('p', { class: 'lead' }, info.whatsapp ? 'Online ordering is paused right now. Send your bag to us on WhatsApp instead.' : 'Online ordering is paused right now. Please message us on Instagram to place your order.'), info.whatsapp ? h('a', { class: 'btn dark wide', href: waUrl('Hello ' + (info.shop || '') + ', I would like to order:\n' + bagText().text), target: '_blank', rel: 'noopener' }, T('Order on WhatsApp')) : null) : form));
     paintTotals(); requote();
   }
 

@@ -22,7 +22,9 @@ fs.mkdirSync(DATA, { recursive: true });
 fs.mkdirSync(UPLOADS, { recursive: true });
 
 /* ---------- storage ---------- */
-const SECTION_IDS = ['hero', 'collections', 'shop', 'story', 'instagram', 'visit'];
+const SECTION_IDS = ['hero', 'collections', 'bands', 'shop', 'why', 'how', 'story', 'instagram', 'visit'];
+// where a newly added home section goes for shops that already exist: just before this one
+const SECTION_BEFORE = { bands: 'shop', why: 'story', how: 'story', instagram: 'visit' };
 const EMIRATES = ['Abu Dhabi', 'Dubai', 'Sharjah', 'Ajman', 'Umm Al Quwain', 'Ras Al Khaimah', 'Fujairah'];
 const DEFAULT_STORE = {
   settings: {
@@ -55,6 +57,20 @@ const DEFAULT_STORE = {
     pickupEnabled: false, pickupNote: 'Collect from our store. We will message you when your order is ready.',
     shippingZones: EMIRATES.map((name) => ({ name, fee: '', freeOver: '' })), // blank fee = use the flat shipping fee
     ar: {}, // optional Arabic versions of the main texts
+    priceBands: '20,50', // cut-offs for the "Shop by price" cards, in shop currency; blank = hide
+    how: [
+      { title: 'Browse and choose', text: 'Pick your favourite return gifts and decor and add them to your bag.', titleAr: 'تصفح واختر', textAr: 'اختر هدايا التوزيع والديكور المفضلة لديك وأضفها إلى الحقيبة.' },
+      { title: 'Place your order', text: 'Check out online, or send your bag to us on WhatsApp to confirm details and bulk prices.', titleAr: 'أرسل طلبك', textAr: 'أكمل الطلب عبر الموقع، أو أرسل حقيبتك إلينا عبر واتساب لتأكيد التفاصيل وأسعار الجملة.' },
+      { title: 'We deliver', text: 'We confirm your order and deliver across the UAE.', titleAr: 'نوصّل لك', textAr: 'نؤكد طلبك ونوصله إلى جميع أنحاء الإمارات.' },
+    ],
+    why: [
+      { title: 'Curated range', text: 'Return gifts, favours and home decor for weddings, baby showers, house warmings and pooja.', titleAr: 'تشكيلة مختارة', textAr: 'هدايا توزيع وديكور للمنزل للأعراس والمواليد وحفلات الانتقال والبوجا.' },
+      { title: 'Bulk-friendly prices', text: 'Buy more, pay less. Ask for a quote on large orders.', titleAr: 'أسعار مناسبة للكميات', textAr: 'كلما اشتريت أكثر دفعت أقل. اطلب عرض سعر للطلبات الكبيرة.' },
+      { title: 'Custom combos', text: 'Mix and match gifts to suit your event and budget.', titleAr: 'تشكيلات حسب الطلب', textAr: 'اختر مجموعة هدايا تناسب مناسبتك وميزانيتك.' },
+      { title: 'Packed for gifting', text: 'Orders are packed ready to hand to your guests.', titleAr: 'مغلفة للإهداء', textAr: 'تُجهّز الطلبات جاهزة لتقديمها لضيوفك.' },
+      { title: 'UAE licensed store', text: 'A registered business you can trust.', titleAr: 'متجر مرخّص في الإمارات', textAr: 'نشاط تجاري مسجّل يمكنك الوثوق به.' },
+      { title: 'Easy to reach', text: 'Message us on WhatsApp or Instagram with any question.', titleAr: 'سهل التواصل', textAr: 'راسلنا على واتساب أو إنستغرام لأي سؤال.' },
+    ],
   },
   pages: {},
   coupons: [], enquiries: [], reviews: [],
@@ -100,7 +116,7 @@ store.settings = { ...structuredClone(DEFAULT_STORE.settings), ...store.settings
 for (const k of ['pages']) store[k] = store[k] || {};
 for (const k of ['coupons', 'enquiries', 'reviews', 'trash']) store[k] = Array.isArray(store[k]) ? store[k] : [];
 { const have = new Set(store.settings.sections.map((x) => x.id)); // new home sections appear for existing shops too
-  for (const id of SECTION_IDS) if (!have.has(id)) { const at = id === 'instagram' ? store.settings.sections.findIndex((x) => x.id === 'visit') : -1; store.settings.sections.splice(at < 0 ? store.settings.sections.length : at, 0, { id, visible: true }); } }
+  for (const id of SECTION_IDS) if (!have.has(id)) { const at = SECTION_BEFORE[id] ? store.settings.sections.findIndex((x) => x.id === SECTION_BEFORE[id]) : -1; store.settings.sections.splice(at < 0 ? store.settings.sections.length : at, 0, { id, visible: true }); } }
 for (const p of store.products) { if (typeof p.stock !== 'number') p.stock = 10; p.images = Array.isArray(p.images) ? p.images : []; }
 const saveStore = () => writeJson(STORE_FILE, store);
 
@@ -315,7 +331,7 @@ const AR = {
   'Tell us about your event and we will help you choose the perfect gifts and decor.': 'أخبرنا عن مناسبتك وسنساعدك في اختيار الهدايا والديكور المثالية.', 'Browse the shop': 'تصفح المتجر', 'Follow us': 'تابعنا',
   'Help': 'المساعدة', 'Privacy policy': 'سياسة الخصوصية', 'Terms & conditions': 'الشروط والأحكام', 'Returns & refunds': 'الإرجاع والاسترداد', 'Delivery information': 'معلومات التوصيل', 'Track your order': 'تتبع طلبك', 'Wishlist': 'المفضلة', 'Contact us': 'اتصل بنا',
   'Back to shop': 'العودة إلى المتجر', 'Reviews': 'التقييمات', 'No reviews yet. Be the first to share one.': 'لا توجد تقييمات بعد. كن أول من يكتب تقييماً.', 'Write a review': 'اكتب تقييماً', 'Your name': 'اسمك', 'Rating': 'التقييم', 'Your review': 'تقييمك', 'Send review': 'إرسال التقييم',
-  'Thank you! Your review will appear once we have checked it.': 'شكراً لك! سيظهر تقييمك بعد مراجعته.', 'Order on WhatsApp': 'اطلب عبر واتساب', 'Need a bulk order? Ask us': 'تحتاج طلباً بالجملة؟ اسألنا', 'Buy more, pay less': 'اشترِ أكثر، ادفع أقل', 'Request a quote': 'اطلب عرض سعر', 'each': 'للقطعة', 'save': 'وفّر', 'Quantity needed': 'الكمية المطلوبة', 'Event date (optional)': 'تاريخ المناسبة (اختياري)', 'We will reply with a price and a delivery date.': 'سنرد عليك بالسعر وموعد التسليم.', 'Ordering a lot? Request a quote': 'طلب كبير؟ اطلب عرض سعر', 'Add {n} more to pay {p} each': 'أضف {n} قطعة لتدفع {p} للقطعة', 'You may also like': 'قد يعجبك أيضاً', 'Save to wishlist': 'أضف إلى المفضلة',
+  'Thank you! Your review will appear once we have checked it.': 'شكراً لك! سيظهر تقييمك بعد مراجعته.', 'Order on WhatsApp': 'اطلب عبر واتساب', 'Need a bulk order? Ask us': 'تحتاج طلباً بالجملة؟ اسألنا', 'Buy more, pay less': 'اشترِ أكثر، ادفع أقل', 'Shop by price': 'تسوّق حسب السعر', 'Price picks': 'اختيارات حسب السعر', 'Under {p}': 'أقل من {p}', 'Above {p}': 'أكثر من {p}', 'How it works': 'كيف يعمل', 'Simple steps': 'خطوات بسيطة', 'Why choose us': 'لماذا نحن', 'Our promise': 'وعدنا', 'Trending': 'الأكثر رواجاً', 'from {p} in bulk': 'من {p} للكميات', 'Clear': 'مسح', 'Price': 'السعر', 'Order on WhatsApp instead': 'اطلب عبر واتساب بدلاً من ذلك', 'We confirm price, stock and delivery on WhatsApp. No online payment.': 'نؤكد السعر والتوفر والتوصيل عبر واتساب. بدون دفع إلكتروني.', 'Enter your name and phone first.': 'أدخل اسمك ورقم هاتفك أولاً.', 'Request a quote': 'اطلب عرض سعر', 'each': 'للقطعة', 'save': 'وفّر', 'Quantity needed': 'الكمية المطلوبة', 'Event date (optional)': 'تاريخ المناسبة (اختياري)', 'We will reply with a price and a delivery date.': 'سنرد عليك بالسعر وموعد التسليم.', 'Ordering a lot? Request a quote': 'طلب كبير؟ اطلب عرض سعر', 'Add {n} more to pay {p} each': 'أضف {n} قطعة لتدفع {p} للقطعة', 'You may also like': 'قد يعجبك أيضاً', 'Save to wishlist': 'أضف إلى المفضلة',
   'Your bag': 'حقيبة التسوق', 'Loading…': 'جارٍ التحميل…', 'Your bag is empty.': 'حقيبتك فارغة.', 'Remove': 'إزالة', 'Subtotal': 'المجموع الفرعي', 'Shipping': 'الشحن', 'Free': 'مجاناً', 'Total': 'الإجمالي', 'Discount': 'الخصم', 'VAT': 'ضريبة القيمة المضافة', 'included': 'مشمولة',
   'Delivery details': 'تفاصيل التوصيل', 'Full name': 'الاسم الكامل', 'Email': 'البريد الإلكتروني', 'Phone': 'الهاتف', 'Address': 'العنوان', 'Apartment, suite (optional)': 'الشقة أو الجناح (اختياري)', 'City': 'المدينة', 'Emirate': 'الإمارة', 'Choose your emirate': 'اختر الإمارة', 'Country': 'الدولة',
   'Postcode (optional)': 'الرمز البريدي (اختياري)', 'Delivery': 'توصيل', 'Pick up from store': 'استلام من المتجر', 'Payment': 'الدفع', 'Pay on delivery': 'الدفع عند الاستلام', 'Credit or debit card': 'بطاقة ائتمان أو خصم', 'Place order': 'إتمام الطلب', 'Placing order…': 'جارٍ إتمام الطلب…',
@@ -446,6 +462,24 @@ ${marquee(items)}
       })
       .join('')}</div></div></section>`;
   }
+  if (id === 'bands') {
+    const cuts = String(s.priceBands || '').split(',').map((v) => cents(v)).filter((c) => c > 0);
+    if (!cuts.length) return '';
+    const money = (c) => s.currency + String(Number((c / 100).toFixed(2)));
+    const bands = [];
+    cuts.forEach((c, i) => bands.push({ min: i ? cuts[i - 1] : 0, max: c, label: i ? `${money(cuts[i - 1])} &ndash; ${money(c)}` : t('Under {p}').replace('{p}', money(c)) }));
+    bands.push({ min: cuts[cuts.length - 1], max: 0, label: t('Above {p}').replace('{p}', money(cuts[cuts.length - 1])) });
+    for (const b of bands) b.n = items.filter((p) => { const c = cents(p.price); return c > 0 && c >= b.min && (!b.max || c < b.max); }).length;
+    const live = bands.filter((b) => b.n);
+    if (live.length < 2) return '';
+    return `<section id="bands" class="band"><div class="wrap"><div class="sec-head"><div class="label">${t('Price picks')}</div><h2>${t('Shop by price')}</h2></div><div class="bands">${live.map((b) => `<a class="bandcard" href="#shop" data-band="${b.min}:${b.max || ''}" data-label="${esc(b.label.replace(/&ndash;/g, '-'))}"><span class="serif">${b.label}</span><span class="small">${b.n} ${b.n === 1 ? 'item' : 'items'} &rarr;</span></a>`).join('')}</div></div></section>`;
+  }
+  if (id === 'why' || id === 'how') {
+    const list = (Array.isArray(s[id]) ? s[id] : []).map((x) => ({ title: (LANG === 'ar' && x.titleAr) || x.title, text: (LANG === 'ar' && x.textAr) || x.text })).filter((x) => x.title || x.text);
+    if (!list.length) return '';
+    if (id === 'how') return `<section id="how" class="band"><div class="wrap"><div class="sec-head"><div class="label">${t('Simple steps')}</div><h2>${t('How it works')}</h2></div><ol class="steps">${list.map((x, i) => `<li><span class="step-n">${i + 1}</span><h3>${esc(x.title)}</h3><p>${esc(x.text)}</p></li>`).join('')}</ol></div></section>`;
+    return `<section id="why" class="wrap pad"><div class="sec-head"><div class="label">${t('Our promise')}</div><h2>${t('Why choose us')}</h2></div><div class="whys">${list.map((x) => `<div class="why"><h3>${esc(x.title)}</h3><p>${esc(x.text)}</p></div>`).join('')}</div></section>`;
+  }
   if (id === 'shop') {
     const live = new Set(items.map((p) => p.categoryId));
     const cats = store.categories.filter((c) => live.has(c.id));
@@ -456,16 +490,18 @@ ${marquee(items)}
         .map((x) => `<button class="chip" data-sub="${esc(x.id)}" aria-pressed="false">${esc(x.name)}</button>`).join('')}</div>`).join('');
     return `<section id="shop" class="wrap pad"><div class="sec-head"><div class="label">${t('The collection')}</div><h2>${t('New arrivals')}</h2></div>
 <div class="toolbar"><div class="tabs" role="group" aria-label="Categories">
-<button class="tab on" data-filter="All" aria-pressed="true">${t('All')}</button>${cats.map((c) => `<button class="tab" data-filter="${esc(c.id)}" aria-pressed="false">${esc(c.name)}</button>`).join('')}</div>
+<button class="tab on" data-filter="All" aria-pressed="true">${t('All')}</button>${items.some((p) => p.trending) ? `<button class="tab" data-filter="__trend" aria-pressed="false">${t('Trending')}</button>` : ''}${cats.map((c) => `<button class="tab" data-filter="${esc(c.id)}" aria-pressed="false">${esc(c.name)}</button>`).join('')}</div>
 <div class="tools"><label class="srch"><span class="sr">${t('Search products')}</span><input id="q" type="search" placeholder="${t('Search products')}" autocomplete="off"></label>
 <label class="sort"><span class="sr">Sort by</span><select id="sort"><option value="">${t('Featured')}</option><option value="low">${t('Price: low to high')}</option><option value="high">${t('Price: high to low')}</option><option value="name">${t('Name A to Z')}</option></select></label></div></div>
+<div id="bandnote" class="bandnote" hidden><span></span> <button type="button" class="chip" data-band-clear>${t('Clear')}</button></div>
 ${subsRows}<div class="grid" id="grid">${items
       .map((p, i) => {
         const n = catNames(p);
         const price = cents(p.price);
-        const badge = p.stock <= 0 ? `<span class="badge out">${t('Sold out')}</span>` : p.stock <= 5 ? `<span class="badge">${esc(t('Only {n} left').replace('{n}', p.stock))}</span>` : '';
-        return `<article class="prod" data-stock="${p.stock}" data-cat="${esc(p.categoryId)}" data-sub="${esc(p.subId)}" data-id="${esc(p.id)}" data-name="${esc((p.name + ' ' + (p.nameAr || '')).toLowerCase())}" data-price="${price}" data-order="${i}"><a class="tile" href="/product/${esc(p.id)}" aria-label="${esc(pn(p))}">${pic(p.image, n.sub || n.cat || 'Photo')}${badge}</a><button class="wish" type="button" data-wish="${esc(p.id)}" aria-label="${t('Save to wishlist')}" aria-pressed="false">&#9825;</button>
-<div class="pmeta"><div class="pcat">${esc(n.sub || n.cat)}</div><h3><a href="/product/${esc(p.id)}">${esc(pn(p))}</a></h3><div class="price">${price ? esc(s.currency) + fmt(price) : ''}</div></div>
+        const badge = p.stock <= 0 ? `<span class="badge out">${t('Sold out')}</span>` : p.stock <= 5 ? `<span class="badge">${esc(t('Only {n} left').replace('{n}', p.stock))}</span>` : p.trending ? `<span class="badge trend">${t('Trending')}</span>` : '';
+        const bulk = tiersOf(p).filter((x) => x.cents < price).sort((a, b) => a.cents - b.cents)[0];
+        return `<article class="prod" data-stock="${p.stock}" data-cat="${esc(p.categoryId)}" data-sub="${esc(p.subId)}" data-id="${esc(p.id)}" data-name="${esc((p.name + ' ' + (p.nameAr || '')).toLowerCase())}" data-price="${price}" data-trend="${p.trending ? 1 : 0}" data-order="${i}"><a class="tile" href="/product/${esc(p.id)}" aria-label="${esc(pn(p))}">${pic(p.image, n.sub || n.cat || 'Photo')}${badge}</a><button class="wish" type="button" data-wish="${esc(p.id)}" aria-label="${t('Save to wishlist')}" aria-pressed="false">&#9825;</button>
+<div class="pmeta"><div class="pcat">${esc(n.sub || n.cat)}</div><h3><a href="/product/${esc(p.id)}">${esc(pn(p))}</a></h3><div class="price">${price ? esc(s.currency) + fmt(price) : ''}</div>${bulk && price ? `<div class="from">${esc(t('from {p} in bulk').replace('{p}', s.currency + fmt(bulk.cents)))}</div>` : ''}</div>
 ${buyButton(p)}</article>`;
       })
       .join('') || `<p>${t('New pieces arriving soon.')}</p>`}</div><p id="none" class="muted" hidden>No products match. Try a different search or category.</p></section>`;
@@ -963,6 +999,8 @@ function applySettings(inp) {
   if ('pickupEnabled' in inp) s.pickupEnabled = inp.pickupEnabled === true;
   if (Array.isArray(inp.shippingZones)) s.shippingZones = inp.shippingZones.slice(0, 30).map((z) => ({ name: str(z && z.name, 40).trim(), fee: z && z.fee !== '' && z.fee != null ? fmt(cents(z.fee)) : '', freeOver: z && z.freeOver !== '' && z.freeOver != null ? fmt(cents(z.freeOver)) : '' })).filter((z) => z.name);
   if (inp.ar && typeof inp.ar === 'object') { s.ar = {}; for (const k of ['announcement', 'heroLabel', 'heroTitle', 'heroText', 'storyLabel', 'storyTitle', 'storyText', 'address', 'hours', 'seoTitle']) if (typeof inp.ar[k] === 'string' && inp.ar[k].trim()) s.ar[k] = str(inp.ar[k], k === 'storyText' ? 2000 : 400); }
+  if ('priceBands' in inp) s.priceBands = String(inp.priceBands || '').split(/[\s,;]+/).map((v) => cents(v)).filter((c) => c > 0).filter((c, i, a) => a.indexOf(c) === i).sort((a, b) => a - b).slice(0, 4).map((c) => String(c / 100)).join(',');
+  for (const [k, n] of [['how', 3], ['why', 6]]) if (Array.isArray(inp[k])) s[k] = inp[k].slice(0, n).map((x) => ({ title: str(x && x.title, 60).trim(), text: str(x && x.text, 220).trim(), titleAr: str(x && x.titleAr, 60).trim(), textAr: str(x && x.textAr, 220).trim() })).filter((x) => x.title || x.text);
   if ('logo' in inp) s.logo = cleanImg(inp.logo);
   if ('heroImage' in inp) s.heroImage = cleanImg(inp.heroImage);
   if ('storyImage' in inp) s.storyImage = cleanImg(inp.storyImage);
@@ -987,6 +1025,7 @@ function cleanProduct(inp, base) {
     image: cleanImg(inp.image),
     images: (Array.isArray(inp.images) ? inp.images : []).map(cleanImg).filter(Boolean).slice(0, 5),
     tiers: (Array.isArray(inp.tiers) ? inp.tiers : []).map((t) => ({ min: Math.floor(Number(t && t.min)), price: cents(t && t.price) ? fmt(cents(t.price)) : '' })).filter((t) => t.min >= 2 && t.min <= 100000 && t.price).filter((t, i, a) => a.findIndex((u) => u.min === t.min) === i).sort((a, b) => a.min - b.min).slice(0, 5),
+    trending: inp.trending === true,
     lowAlerted: base.lowAlerted,
     visible: inp.visible !== false,
   };
@@ -1025,7 +1064,7 @@ async function api(req, res, url) {
   if (p === '/api/products' && m === 'GET') {
     const st = store.settings;
     return json(res, 200, {
-      currency: st.currency, shippingFlat: cents(st.shippingFlat), freeOver: cents(st.freeOver), card: cardReady(),
+      whatsapp: st.whatsapp || '', shop: st.name, currency: st.currency, shippingFlat: cents(st.shippingFlat), freeOver: cents(st.freeOver), card: cardReady(),
       zones: st.shippingZones.map((z) => z.name), pickup: !!st.pickupEnabled, pickupNote: st.pickupNote, vatRate: Number(st.vatRate) || 0, vatIncluded: st.vatIncluded !== false, hasCoupons: store.coupons.some((c) => c.active), gateway: cardReady() ? GATEWAY : '', cod: COD_ON,
       products: store.products.filter((x) => x.visible).map((x) => ({ id: x.id, name: x.name, cents: cents(x.price), stock: x.stock, image: x.image, nameAr: x.nameAr || '', tiers: tiersOf(x) })),
     });
@@ -1093,13 +1132,13 @@ async function api(req, res, url) {
     if (checkoutLimited(ip)) return json(res, 429, { error: 'Too many requests. Please wait a minute.' });
     const b = await readJson(req);
     if (b.website) return json(res, 200, { ok: true }); // honeypot: bots fill this in
-    const e = { id: crypto.randomBytes(6).toString('hex'), created: new Date().toISOString(), name: str(b.name, 100).trim(), email: str(b.email, 120).trim(), phone: str(b.phone, 30).trim(), message: str(b.message, 1500).trim(), product: str(b.product, 120).trim(), qty: str(b.qty, 8).replace(/\D/g, ''), date: /^\d{4}-\d{2}-\d{2}$/.test(String(b.date || '')) ? b.date : '', quote: !!(b.quote || b.qty), done: false };
+    const e = { id: crypto.randomBytes(6).toString('hex'), created: new Date().toISOString(), name: str(b.name, 100).trim(), email: str(b.email, 120).trim(), phone: str(b.phone, 30).trim(), message: str(b.message, 1500).trim(), product: str(b.product, 120).trim(), qty: str(b.qty, 8).replace(/\D/g, ''), date: /^\d{4}-\d{2}-\d{2}$/.test(String(b.date || '')) ? b.date : '', quote: !!(b.quote || b.qty), channel: b.channel === 'whatsapp' ? 'whatsapp' : '', done: false };
     if (!e.name || !e.message) return json(res, 400, { error: 'Please enter your name and message.' });
     if (!EMAIL_RE.test(e.email) && e.phone.replace(/\D/g, '').length < 7) return json(res, 400, { error: 'Please give an email or phone number so we can reply.' });
     store.enquiries.push(e);
     if (store.enquiries.length > 500) store.enquiries.shift();
     saveStore();
-    if (EMAIL_RE.test(store.settings.notifyEmail || '')) sendMail({ to: store.settings.notifyEmail, subject: (e.quote ? 'Quote request from ' : 'New enquiry from ') + e.name, text: `${e.message}\n\nName: ${e.name}\nEmail: ${e.email}\nPhone: ${e.phone}${e.product ? '\nAbout: ' + e.product : ''}${e.qty ? '\nQuantity: ' + e.qty : ''}${e.date ? '\nEvent date: ' + e.date : ''}\n\nSee it: ${SITE_URL}/admin\n` });
+    if (EMAIL_RE.test(store.settings.notifyEmail || '')) sendMail({ to: store.settings.notifyEmail, subject: (e.channel === 'whatsapp' ? 'WhatsApp order from ' : e.quote ? 'Quote request from ' : 'New enquiry from ') + e.name, text: `${e.message}\n\nName: ${e.name}\nEmail: ${e.email}\nPhone: ${e.phone}${e.product ? '\nAbout: ' + e.product : ''}${e.qty ? '\nQuantity: ' + e.qty : ''}${e.date ? '\nEvent date: ' + e.date : ''}\n\nSee it: ${SITE_URL}/admin\n` });
     return json(res, 200, { ok: true });
   }
   if (p === '/api/review' && m === 'POST') {

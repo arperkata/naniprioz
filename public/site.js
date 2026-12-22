@@ -142,7 +142,7 @@ window.T = window.T || function (k) { return k; };
   }
 
   // shop filters: category, subcategory, search, sort
-  var cat = 'All', sub = '';
+  var cat = 'All', sub = '', band = null;
   var grid = document.getElementById('grid'), q = document.getElementById('q'), sortSel = document.getElementById('sort'), none = document.getElementById('none');
   function apply() {
     if (!grid) return;
@@ -150,7 +150,8 @@ window.T = window.T || function (k) { return k; };
     var shown = 0;
     var cards = [].slice.call(grid.querySelectorAll('.prod'));
     cards.forEach(function (p) {
-      var ok = (cat === 'All' || p.dataset.cat === cat) && (!sub || p.dataset.sub === sub) && (!term || p.dataset.name.indexOf(term) > -1);
+      var pc = Number(p.dataset.price) || 0;
+      var ok = (cat === 'All' || (cat === '__trend' ? p.dataset.trend === '1' : p.dataset.cat === cat)) && (!sub || p.dataset.sub === sub) && (!term || p.dataset.name.indexOf(term) > -1) && (!band || (pc > 0 && pc >= band.min && (!band.max || pc < band.max)));
       p.hidden = !ok;
       if (ok) shown++;
     });
@@ -162,6 +163,8 @@ window.T = window.T || function (k) { return k; };
       return a.dataset.order - b.dataset.order;
     }).forEach(function (p) { grid.appendChild(p); });
     if (none) none.hidden = shown > 0;
+    var bn = document.getElementById('bandnote');
+    if (bn) { bn.hidden = !band; if (band) bn.firstElementChild.textContent = band.label; }
     document.querySelectorAll('.tab').forEach(function (t) {
       var on = t.dataset.filter === cat;
       t.classList.toggle('on', on);
@@ -202,6 +205,9 @@ window.T = window.T || function (k) { return k; };
       }
       return;
     }
+    var bc = e.target.closest('[data-band]');
+    if (bc) { var pr = bc.dataset.band.split(':'); band = { min: Number(pr[0]) || 0, max: Number(pr[1]) || 0, label: bc.dataset.label || '' }; cat = 'All'; sub = ''; apply(); return; }
+    if (e.target.closest('[data-band-clear]')) { band = null; apply(); return; }
     var chip = e.target.closest('.chip');
     if (chip) { sub = chip.dataset.sub; apply(); return; }
     var f = e.target.closest('[data-filter]');

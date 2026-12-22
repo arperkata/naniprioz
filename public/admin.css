@@ -124,3 +124,4 @@ input[type=search]{padding:10px;border:1px solid #bbaaa8;border-radius:6px;min-h
 }
 @media (max-width:640px){.row.nowrap>input{flex:0 0 70px!important}.row.nowrap>.btn{flex:0 0 44px}}
 @media (max-width:640px){.step .btn{flex:0 0 auto}}
+.card.inner{background:#faf7f3;margin-bottom:0}

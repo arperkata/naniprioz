@@ -91,3 +91,7 @@ Env vars: `PORT`, `ADMIN_PASSWORD`, `COOKIE_SECURE`, `DATA_DIR`, `UPLOADS_DIR`, 
 ## Going live
 See [deploy/DEPLOY.md](deploy/DEPLOY.md): Ubuntu VPS (Hetzner, Hostinger VPS, DigitalOcean) with Caddy, automatic HTTPS, daily backups and one-command updates.
 
+
+## Home page extras
+Admin > Layout & content: edit the price cut-offs for **Shop by price**, and the **How it works** and **Why choose us** text (with optional Arabic). Mark products **Trending** in the product card. In the bag, customers can also choose **Order on WhatsApp instead** (needs your WhatsApp number in Settings); it saves an enquiry tagged WhatsApp order in the Inbox and opens WhatsApp with the bag.
+

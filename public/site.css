@@ -297,3 +297,20 @@ html,body{overflow-x:clip}
 .ladder table{border-collapse:collapse;width:100%;margin-top:6px}.ladder td{padding:4px 0}.ladder td:first-child{color:var(--muted,#6b5a5e);width:5.5em}
 .ladder .save{margin-inline-start:6px;font-size:.8rem;padding:1px 8px;border-radius:999px;background:#e3f3e5;color:#16501f}
 .cl-nudge{font-size:.85rem;color:#16501f}.bulk-link{margin-top:10px;font-size:.92rem}
+
+/* shop by price, how it works, why choose us, trending */
+.bands{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr));gap:clamp(12px,2vw,24px)}
+.bandcard{display:flex;flex-direction:column;gap:6px;padding:26px 22px;border:1px solid var(--line);border-radius:14px;background:#fff;text-decoration:none;color:var(--ink);transition:transform .2s,box-shadow .2s,border-color .2s}
+.bandcard:hover,.bandcard:focus-visible{transform:translateY(-3px);border-color:var(--accent);box-shadow:0 10px 26px rgba(15,27,51,.12)}
+.bandcard .serif{font-size:1.5rem}.bandcard .small{color:var(--muted);font-size:.9rem}
+.bandnote{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin:0 0 14px;padding:10px 14px;border-radius:999px;background:rgba(184,137,45,.12)}
+.bandnote[hidden]{display:none}
+.steps{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr));gap:clamp(16px,3vw,32px);counter-reset:s}
+.steps li{position:relative;padding:22px;border-radius:14px;background:#fff;border:1px solid var(--line)}
+.steps h3,.why h3{margin:.4em 0 .3em;font-size:1.1rem}.steps p,.why p{margin:0;color:var(--muted)}
+.step-n{display:inline-grid;place-items:center;width:40px;height:40px;border-radius:50%;background:var(--ink);color:var(--cream);font-family:var(--serif,inherit);font-size:1.1rem}
+.whys{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr));gap:clamp(14px,2.4vw,28px)}
+.why{padding:6px 0 6px 18px;border-inline-start:2px solid var(--accent)}
+.badge.trend{background:var(--accent);color:#fff}
+.from{font-size:.8rem;color:#16501f}
+.wa-alt{margin-top:12px;text-align:center}.wa-order{border-color:#128c4a;color:#128c4a}.wa-order:hover{background:#128c4a;color:#fff}

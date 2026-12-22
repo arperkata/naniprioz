@@ -137,13 +137,14 @@
     return h('div', { class: 'grid2' }, h('label', { for: id + 'cat' }, 'Category', cat), h('label', { for: id + 'sub' }, 'Subcategory', sub));
   }
   function productCard(p, idx) {
-    var f = { tiers: (p.tiers || []).map(function (t) { return { min: t.min, price: t.price }; }), name: p.name, price: p.price, stock: p.stock, categoryId: p.categoryId, subId: p.subId, description: p.description, image: p.image, images: (p.images || []).slice(), nameAr: p.nameAr || '', descAr: p.descAr || '', visible: p.visible };
+    var f = { trending: !!p.trending, tiers: (p.tiers || []).map(function (t) { return { min: t.min, price: t.price }; }), name: p.name, price: p.price, stock: p.stock, categoryId: p.categoryId, subId: p.subId, description: p.description, image: p.image, images: (p.images || []).slice(), nameAr: p.nameAr || '', descAr: p.descAr || '', visible: p.visible };
     var id = 'p' + p.id;
     function field(key, label, tag) {
       var el = h(tag || 'input', { id: id + key, value: f[key], oninput: function () { f[key] = el.value; } });
       return h('label', { for: id + key }, label, el);
     }
     var vis = h('input', { type: 'checkbox', id: id + 'v', checked: f.visible, onchange: function () { f.visible = vis.checked; } });
+    var trend = h('input', { type: 'checkbox', id: id + 't', checked: f.trending, onchange: function () { f.trending = trend.checked; } });
     var imgBox = h('div', {});
     function paintImg() {
       imgBox.replaceChildren(imageField('Product photo', f.image, function (u) { f.image = u; paintImg(); }));
@@ -183,6 +184,7 @@
       imgBox, extra, tierBox,
       h('div', { class: 'row actions' },
         h('label', { for: id + 'v', style: 'flex-direction:row;align-items:center;gap:8px' }, vis, 'Show on site'),
+        h('label', { for: id + 't', style: 'flex-direction:row;align-items:center;gap:8px' }, trend, 'Mark as Trending'),
         h('span', { style: 'flex:1' }),
         h('button', { class: 'btn sm', type: 'button', onclick: function () { move(p.id, -1); }, 'aria-label': 'Move up' }, 'Up'),
         h('button', { class: 'btn sm', type: 'button', onclick: function () { move(p.id, 1); }, 'aria-label': 'Move down' }, 'Down'),
@@ -319,6 +321,7 @@
     ['storyLabel', 'Story small label'], ['storyTitle', 'Story headline'], ['storyText', 'Story text', 'textarea'],
     ['seoTitle', 'Home page title in Google (e.g. Premium return gifts & home decor in the UAE)'], ['instagram', 'Instagram username (no @)'], ['address', 'Address', 'textarea'], ['hours', 'Opening hours', 'textarea'], ['email', 'Contact email']
   ];
+  var SECNAME = { bands: 'Shop by price', why: 'Why choose us', how: 'How it works', hero: 'Hero and trust strip', collections: 'Shop by category', shop: 'Product grid', story: 'Our story', instagram: 'Instagram photos', visit: 'Visit and contact' };
   function layoutView() {
     var s = JSON.parse(JSON.stringify(data.settings));
     var root = h('div', {});
@@ -329,7 +332,7 @@
         h('div', { class: 'card' }, h('h3', { style: 'margin:0' }, 'Section order'),
           h('div', { class: 'muted' }, 'Reorder or hide the sections of the home page.'),
           s.sections.map(function (sec, i) {
-            return h('div', { class: 'sec' }, h('b', {}, sec.id),
+            return h('div', { class: 'sec' }, h('b', {}, SECNAME[sec.id] || sec.id),
               h('label', { style: 'flex-direction:row;align-items:center;gap:6px' },
                 h('input', { type: 'checkbox', checked: sec.visible, onchange: function (e) { sec.visible = e.target.checked; } }), 'Visible'),
               h('button', { class: 'btn sm', type: 'button', 'aria-label': 'Move ' + sec.id + ' up', onclick: function () { swap(i, i - 1); } }, 'Up'),
@@ -355,6 +358,9 @@
           h('div', { class: 'row' }, h('button', { class: 'btn sm', type: 'button', onclick: function () {
             call('PUT', '/api/admin/settings', s).then(function () { return call('POST', '/api/admin/test-email'); }).then(function () { flash('Test email sent to ' + s.notifyEmail + '.'); }, fail);
           } }, 'Save and send test email'))),
+        h('div', { class: 'card' }, h('h3', { style: 'margin:0' }, 'Shop by price'),
+          h('label', { for: 'pb' }, 'Price cut-offs, separated by commas (blank hides the section). Example: 20,50 makes Under 20, 20-50 and Above 50.', h('input', { id: 'pb', value: s.priceBands || '', inputmode: 'decimal', oninput: function (e) { s.priceBands = e.target.value; } }))),
+        listEditor('How it works (up to 3 steps)', 'how', s, 3), listEditor('Why choose us (up to 6 tiles)', 'why', s, 6),
         h('div', { class: 'card' }, TEXT.map(function (t) {
           var el = h(t[2] || 'input', { id: 't_' + t[0], value: s[t[0]], oninput: function () { s[t[0]] = el.value; } });
           return h('label', { for: 't_' + t[0] }, t[1], el);
@@ -366,6 +372,24 @@
     function swap(i, j) { if (j < 0 || j >= s.sections.length) return; var t = s.sections[i]; s.sections[i] = s.sections[j]; s.sections[j] = t; paint(); }
     paint();
     return root;
+  }
+
+  // editable list of title + text pairs (with optional Arabic) for the home page sections
+  function listEditor(heading, key, s, max) {
+    var box = h('div', { class: 'card' });
+    function paint() {
+      dirty = true;
+      s[key] = s[key] || [];
+      fill(box, h('h3', { style: 'margin:0' }, heading), h('div', { class: 'muted' }, 'Starter text: please change it so it is true for your shop. Arabic is optional.'),
+        s[key].map(function (x, i) {
+          function inp(k, label, tag) { var el = h(tag || 'input', { value: x[k] || '', oninput: function () { x[k] = el.value; } }); return h('label', {}, label, el); }
+          return h('div', { class: 'card inner' }, h('div', { class: 'grid2' }, inp('title', 'Title'), inp('titleAr', 'Title in Arabic (optional)')), h('div', { class: 'grid2' }, inp('text', 'Text', 'textarea'), inp('textAr', 'Text in Arabic (optional)', 'textarea')),
+            h('div', {}, h('button', { class: 'btn sm', type: 'button', onclick: function () { s[key].splice(i, 1); paint(); } }, 'Remove')));
+        }),
+        s[key].length < max ? h('div', {}, h('button', { class: 'btn sm', type: 'button', onclick: function () { s[key].push({ title: '', text: '', titleAr: '', textAr: '' }); paint(); } }, 'Add')) : null);
+    }
+    paint();
+    return box;
   }
 
   /* ---- categories ---- */
@@ -720,7 +744,7 @@
     return h('div', {}, h('h2', {}, 'Enquiries'),
       enq.length ? null : h('p', { class: 'muted' }, 'No enquiries yet. They come from the Contact page and "Need a bulk order?" links.'),
       enq.map(function (e) {
-        return h('div', { class: 'card' }, h('div', { class: 'row' }, h('b', {}, e.name), e.quote ? h('span', { class: 'pill paid' }, 'Quote') : null, h('span', { class: 'muted' }, new Date(e.created).toLocaleString()), e.product ? h('span', { class: 'muted' }, 'About: ' + e.product) : null, e.qty ? h('b', {}, 'Qty ' + e.qty) : null, e.date ? h('span', { class: 'muted' }, 'Event ' + e.date) : null, h('span', { style: 'flex:1' }),
+        return h('div', { class: 'card' }, h('div', { class: 'row' }, h('b', {}, e.name), e.quote ? h('span', { class: 'pill paid' }, 'Quote') : null, e.channel === 'whatsapp' ? h('span', { class: 'pill shipped' }, 'WhatsApp order') : null, h('span', { class: 'muted' }, new Date(e.created).toLocaleString()), e.product ? h('span', { class: 'muted' }, 'About: ' + e.product) : null, e.qty ? h('b', {}, 'Qty ' + e.qty) : null, e.date ? h('span', { class: 'muted' }, 'Event ' + e.date) : null, h('span', { style: 'flex:1' }),
           h('button', { class: 'btn sm', type: 'button', onclick: function () { call('PUT', '/api/admin/enquiries/' + e.id, { done: !e.done }).then(load, fail); } }, e.done ? 'Mark as new' : 'Mark as done'),
           h('button', { class: 'btn del sm', type: 'button', onclick: function () { if (confirm('Delete this enquiry?')) call('DELETE', '/api/admin/enquiries/' + e.id).then(load, fail); } }, 'Delete')),
           h('div', { style: e.done ? 'opacity:.6' : '' }, e.message),
