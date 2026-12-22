@@ -1,0 +1,8 @@
+{
+  "name": "naniprioz",
+  "image": "mcr.microsoft.com/devcontainers/javascript-node:20",
+  "forwardPorts": [3000],
+  "portsAttributes": { "3000": { "label": "naniprioz shop", "onAutoForward": "openBrowser" } },
+  "postStartCommand": "node server.js",
+  "remoteEnv": { "PORT": "3000" }
+}
