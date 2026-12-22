@@ -1,18 +1,32 @@
 window.T = window.T || function (k) { return k; };
 (function () {
-  // Always open at the top: stop the browser restoring an old scroll position.
+  // New visits, reloads and link clicks open at the top. The Back button (and the browser's back/forward)
+  // returns you to where you were, so Back from a product page lands on the product you left.
   // A hash link clicked inside the site (e.g. "Shop" from a product page) still jumps to its section.
   try { if ('scrollRestoration' in history) history.scrollRestoration = 'manual'; } catch (e) {}
+  var SKEY = 'scroll:' + location.pathname + location.search;
+  function saveScroll() { try { sessionStorage.setItem(SKEY, String(Math.round(window.scrollY))); } catch (e) {} }
+  window.addEventListener('pagehide', saveScroll);
+  document.addEventListener('visibilitychange', function () { if (document.visibilityState === 'hidden') saveScroll(); });
   (function () {
     var nav = (performance.getEntriesByType && performance.getEntriesByType('navigation')[0]) || {};
     var internal = document.referrer && document.referrer.indexOf(location.origin) === 0;
     var keepHash = location.hash && nav.type === 'navigate' && internal;
+    if (nav.type === 'back_forward') {
+      var y = 0; try { y = Number(sessionStorage.getItem(SKEY)) || 0; } catch (e) {}
+      if (location.hash) history.replaceState(null, '', location.pathname + location.search);
+      if (y > 0) {
+        var tries = 0, stop = false;
+        ['wheel', 'touchstart', 'keydown'].forEach(function (ev) { window.addEventListener(ev, function () { stop = true; }, { once: true, passive: true }); });
+        (function put() { if (stop) return; window.scrollTo({ top: y, behavior: 'instant' }); if (Math.abs(window.scrollY - y) > 2 && tries++ < 30) setTimeout(put, 100); })();
+      } else window.scrollTo(0, 0);
+      return;
+    }
     if (!keepHash) {
       if (location.hash) history.replaceState(null, '', location.pathname + location.search);
       window.scrollTo(0, 0);
     }
   })();
-  window.addEventListener('pageshow', function (e) { if (e.persisted) window.scrollTo(0, 0); });
   // Cart lives in the browser as {productId: qty}. The server re-checks prices and stock at checkout.
   function read() { try { var c = JSON.parse(localStorage.getItem('cart') || '{}'); return c && typeof c === 'object' ? c : {}; } catch (e) { return {}; } }
   function write(c) { localStorage.setItem('cart', JSON.stringify(c)); show(); }
